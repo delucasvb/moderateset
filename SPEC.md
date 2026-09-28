@@ -53,14 +53,16 @@ Two sources, merged by session ID: Claude Code's history (read-only) and my own 
 **Source 1 — Claude Code history (read-only)**
 
 - Location: `~/.claude/projects/<encoded-path>/<session-id>.jsonl`
-- Read only what's needed: session ID, working directory, git branch, first user prompt, timestamps, message count
+- Read only what's needed: session ID, working directory, git branch, first user prompt, Claude Code's auto title (`ai-title`), timestamps, message count
+- Only top-level `*.jsonl` files are sessions; subfolders (`subagents/`, `memory/`, …) are ignored
+- Sessions with no real user prompt (e.g. only local commands) are hidden
 - Watch the folder for changes so new sessions appear live
 - The format is undocumented: keep all parsing in one module so a format change is a one-file fix
 
 **Source 2 — my metadata (read-write)**
 
 - Location: `~/Library/Application Support/Moderateset/sessions.json` (configurable, e.g. into a synced folder)
-- Sessions without metadata still show, with defaults
+- Sessions without metadata still show, with defaults (status Parked)
 - Metadata for a session whose history was deleted is kept and shown as "history missing"
 
 **Session record (merged view)**
@@ -68,21 +70,26 @@ Two sources, merged by session ID: Claude Code's history (read-only) and my own 
 | Field | Source | Notes |
 | --- | --- | --- |
 | `id` | Claude | Key for everything |
-| `cwd` | Claude | Needed to resume |
-| `gitBranch` | Claude | Shown in list |
-| `firstPrompt` | Claude | Fallback title |
-| `createdAt` / `lastActiveAt` | Claude | Sort and "recent" hint |
-| `messageCount` | Claude | Size hint |
-| `name` | Me | Falls back to first prompt |
+| `cwd` | Claude | Needed to resume. First `cwd` in the file (it can change mid-session) |
+| `gitBranch` | Claude | Shown in list. Last value in the file; `HEAD` (not a git repo) is hidden |
+| `firstPrompt` | Claude | Fallback title. Skips meta lines, tool results and command wrappers |
+| `aiTitle` | Claude | Latest auto title; fallback title before `firstPrompt` |
+| `createdAt` / `lastActiveAt` | Claude | Sort and "recent" hint. Min / max timestamp (lines are not in time order) |
+| `messageCount` | Claude | Size hint. Real user prompts + assistant replies (deduplicated by message ID) |
+| `name` | Me | Falls back to `aiTitle`, then first prompt |
 | `description` | Me | One or two lines |
 | `tags` | Me | Free text, e.g. repo or theme |
-| `status` | Me | In Progress (blue) / Parked (orange) / Done (green) |
+| `status` | Me | In Progress (blue) / Parked (orange) / Done (green). Default Parked |
 | `pinned` | Me | Pinned sessions float to the top |
 | `order` | Me | Manual sort position |
 | `notes` | Me | Markdown: where we are, what to ask next |
 | `links` | Me | Empty for now; reserved for tasks (see Future-proofing) |
 
 Open tabs and whether a session is running are runtime state only: they live in memory and are not saved.
+
+**Settings**
+
+- Location: `~/Library/Application Support/Moderateset/settings.json`, separate from `sessions.json` (it holds the metadata file location)
 
 ## Screens
 
@@ -93,7 +100,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 ```
 +----------------------+----------------------------------------+-------------------+
 | [ Search...        ] | [Refactor infer x] [Retro prep 42 x]   | Details       [>] |
-| Status [v] Tags [v]  +----------------------------------------+                   |
+| [All][InProg][Park]..+----------------------------------------+                   |
 |                      |                                        | Refactor inference|
 | PINNED               |  > claude --resume 3f2a...             | ~/repos/acme      |
 | :: * Refactor infer  |                                        | feat/infer-cfg    |
@@ -111,7 +118,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 ```
 
 - **Left — session list:** pinned group on top, then one flat list of all sessions in manual order. No grouping by project; tags and filters do that job. Each row shows name (or first prompt), project folder, a running indicator, and the Play and Copy buttons. Clicking a row selects it and shows its details.
-- **Centre — terminal tabs:** one tab per open session, running Claude Code. Closing a tab ends that process; the session stays in the list and can be resumed.
+- **Centre — terminal tabs:** one tab per open session, running Claude Code. Closing a tab ends that process; the session stays in the list and can be resumed. If Claude Code exits by itself, the tab stays open with an "exited" line until closed, and the session no longer counts as running.
 - **Right — details panel:** editable name, description, tags, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. It follows the active tab, or the selected row if nothing is open.
 - **Empty state:** "No sessions found in \~/.claude/projects" with a button to pick another location. With no tabs open, the centre shows "Press Play on a session to start".
 - **Quitting** with running sessions asks for confirmation, since it stops them.
@@ -153,7 +160,7 @@ cd '<cwd>' && claude --resume <session-id>
 
 - Searches name, description, tags, notes, first prompt and folder
 - Ranking: name and tags weigh most, then description, then the rest
-- Status and tag filters combine with the search text
+- The status filter combines with the search text (no tag filter; tags are searchable)
 - Covers all sessions, including Done ones hidden by the setting
 
 **Ordering**
