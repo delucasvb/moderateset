@@ -17,7 +17,6 @@ export function App() {
   const [tabs, setTabs] = useState<string[]>([])
   // Tabs whose process ended by itself. They stay open, but no longer count as running.
   const [exited, setExited] = useState<Set<string>>(new Set())
-  const [activeTab, setActiveTab] = useState<string>()
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [toast, setToast] = useState<string>()
   const [settings, setSettings] = useState<Settings>()
@@ -78,10 +77,6 @@ export function App() {
       clearExited(id)
       restart(id)
     }
-    activate(id)
-  }
-  const activate = (id: string) => {
-    setActiveTab(id)
     setSelectedId(id)
   }
   const copy = (id: string) => {
@@ -99,13 +94,13 @@ export function App() {
     clearExited(id)
     const rest = tabs.filter((t) => t !== id)
     setTabs(rest)
-    if (activeTab === id) {
-      setActiveTab(rest.at(-1))
-      if (rest.length) setSelectedId(rest.at(-1))
-    }
+    if (selectedId === id && rest.length) setSelectedId(rest.at(-1))
   }
 
   const selected = find(selectedId)
+  // The selection drives all three panes: its tab (if open) is the active one.
+  const activeTab = selectedId && tabs.includes(selectedId) ? selectedId : undefined
+  const blocked = selected && cannotResume(selected)
 
   const commands: Record<Command, () => void> = {
     copy: () => selected && copy(selected.id),
@@ -120,7 +115,7 @@ export function App() {
   const cycleTab = (step: number) => {
     if (!tabs.length) return
     const i = activeTab ? tabs.indexOf(activeTab) : -1
-    activate(tabs[(i + step + tabs.length) % tabs.length])
+    setSelectedId(tabs[(i + step + tabs.length) % tabs.length])
   }
   // Re-subscribed each render so handlers see current state.
   useEffect(() => api.onCommand((c) => commands[c]?.()))
@@ -152,10 +147,7 @@ export function App() {
         onFilter={setFilter}
         selectedId={selectedId}
         isRunning={isRunning}
-        onSelect={(id) => {
-          setSelectedId(id)
-          if (isRunning(id)) setActiveTab(id)
-        }}
+        onSelect={setSelectedId}
         onPlay={play}
         onCopy={copy}
         onPin={(id) => patch(id, { pinned: !find(id)?.pinned })}
@@ -173,7 +165,7 @@ export function App() {
                 <button
                   type="button"
                   className="tab-title"
-                  onClick={() => activate(id)}
+                  onClick={() => setSelectedId(id)}
                 >
                   {title(s)}
                 </button>
@@ -196,8 +188,22 @@ export function App() {
         ))}
         {!activeTab && (
           <div className="no-tabs">
-            <strong>No sessions open</strong>
-            <div>Press Play on a session to resume it here.</div>
+            {selected ? (
+              <>
+                <strong>{title(selected)}</strong>
+                <div>{blocked ?? 'Not open in a tab. Press Play or Enter to resume it here.'}</div>
+                {!blocked && (
+                  <button type="button" className="btn-primary no-tabs-play" onClick={() => play(selected.id)}>
+                    Resume
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <strong>No session selected</strong>
+                <div>Select a session on the left, or press Play to resume one here.</div>
+              </>
+            )}
           </div>
         )}
       </main>

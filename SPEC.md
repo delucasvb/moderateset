@@ -118,7 +118,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 
 - **Left — session list:** pinned group on top, then one flat list of all sessions in manual order. No grouping by project; search and the status filter do that job. Each row shows name (or first prompt), project folder, a running indicator, and the Play and Copy buttons. Clicking a row selects it and shows its details.
 - **Centre — terminal tabs:** one tab per open session, running Claude Code. Closing a tab ends that process; the session stays in the list and can be resumed. If Claude Code exits by itself, the tab stays open with an "exited" line until closed, and the session no longer counts as running.
-- **Right — details panel:** editable name, description, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. It follows the active tab, or the selected row if nothing is open.
+- **Right — details panel:** editable name, description, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. The selected session drives all three panes: selecting a row shows its tab if it is open, or a "not open" placeholder with Resume in the centre; selecting a tab selects its row.
 - **Empty state:** "No sessions found in \~/.claude/projects" with a button to pick another location. With no tabs open, the centre shows "Press Play on a session to start".
 - **Quitting** with running sessions asks for confirmation, since it stops them.
 
