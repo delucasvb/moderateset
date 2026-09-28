@@ -9,7 +9,7 @@ Moderateset is a small Mac app that lists every Claude Code session on this mach
 **Must have (MVP)**
 
 - Browse all sessions from Claude Code history, across all repos
-- Add my own metadata per session: name, description, tags, status, notes
+- Add my own metadata per session: name, description, status, notes
 - Search across sessions (my metadata + what Claude Code already stores)
 - Reorder sessions: pin to top and drag to sort
 - Built-in terminal: sessions run in tabs inside the app, next to the session list
@@ -78,7 +78,6 @@ Two sources, merged by session ID: Claude Code's history (read-only) and my own 
 | `messageCount` | Claude | Size hint. Real user prompts + assistant replies (deduplicated by message ID) |
 | `name` | Me | Falls back to `aiTitle`, then first prompt |
 | `description` | Me | One or two lines |
-| `tags` | Me | Free text, e.g. repo or theme |
 | `status` | Me | In Progress (blue) / Parked (orange) / Done (green). Default Parked |
 | `pinned` | Me | Pinned sessions float to the top |
 | `order` | Me | Manual sort position |
@@ -105,7 +104,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 | PINNED               |  > claude --resume 3f2a...             | ~/repos/acme      |
 | :: * Refactor infer  |                                        | feat/infer-cfg    |
 |      acme  (o) [>][C]|  Claude Code session output ...        | In Progress       |
-|                      |                                        | #acme #backend    |
+|                      |                                        |                   |
 | ALL SESSIONS         |                                        |                   |
 | ::   Retro prep 42   |                                        | Description       |
 |      notes (o) [>][C]|                                        | [ ...           ] |
@@ -117,9 +116,9 @@ One window: session list on the left, terminal tabs filling the centre, and a co
   ::  drag handle   *  pinned   (o)  running in a tab   [>] play   [C] copy
 ```
 
-- **Left — session list:** pinned group on top, then one flat list of all sessions in manual order. No grouping by project; tags and filters do that job. Each row shows name (or first prompt), project folder, a running indicator, and the Play and Copy buttons. Clicking a row selects it and shows its details.
+- **Left — session list:** pinned group on top, then one flat list of all sessions in manual order. No grouping by project; search and the status filter do that job. Each row shows name (or first prompt), project folder, a running indicator, and the Play and Copy buttons. Clicking a row selects it and shows its details.
 - **Centre — terminal tabs:** one tab per open session, running Claude Code. Closing a tab ends that process; the session stays in the list and can be resumed. If Claude Code exits by itself, the tab stays open with an "exited" line until closed, and the session no longer counts as running.
-- **Right — details panel:** editable name, description, tags, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. It follows the active tab, or the selected row if nothing is open.
+- **Right — details panel:** editable name, description, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. It follows the active tab, or the selected row if nothing is open.
 - **Empty state:** "No sessions found in \~/.claude/projects" with a button to pick another location. With no tabs open, the centre shows "Press Play on a session to start".
 - **Quitting** with running sessions asks for confirmation, since it stops them.
 
@@ -158,9 +157,9 @@ cd '<cwd>' && claude --resume <session-id>
 
 **Search**
 
-- Searches name, description, tags, notes, first prompt and folder
-- Ranking: name and tags weigh most, then description, then the rest
-- The status filter combines with the search text (no tag filter; tags are searchable)
+- Searches name, auto title, description, notes, first prompt and folder
+- Ranking: name and auto title weigh most, then description, then the rest
+- The status filter combines with the search text
 - Covers all sessions, including Done ones hidden by the setting
 
 **Ordering**
@@ -208,4 +207,5 @@ Dashed lines are not in the MVP.
 | Where sessions run | In terminal tabs inside the app |
 | External terminal | Via Copy only; no launching of Terminal windows |
 | Status values | In Progress / Parked / Done |
-| List layout | One flat list, organised with tags |
+| List layout | One flat list, organised with search and status |
+| Tags | Dropped: search and status are enough |
