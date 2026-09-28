@@ -127,7 +127,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
       >
         <HandleIcon />
       </button>
-      <button type="button" className="row-main" data-id={s.id} onClick={() => p.onSelect(s.id)}>
+      <button type="button" className="row-main" data-id={s.id} onClick={() => p.onSelect(s.id)} onDoubleClick={() => p.onPlay(s.id)}>
         <span className="row-name">{title(s)}</span>
         <span className="row-meta">
           <span className="dot" style={{ background: statusColor[s.status] }} />

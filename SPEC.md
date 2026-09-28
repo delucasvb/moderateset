@@ -135,7 +135,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 
 | Action | Behaviour | Shortcut |
 | --- | --- | --- |
-| Play | Opens a terminal tab in the app and resumes the session; if it's already open, focuses that tab | Enter |
+| Play | Opens a terminal tab in the app and resumes the session; if it's already open, focuses that tab | Enter, or double-click the row |
 | Copy | Copies the resume command to the clipboard, shows "Copied". Disabled while the session is open in a tab, to avoid a duplicate resume | Cmd+Shift+C |
 | Close tab | Ends that Claude Code process; the session stays in the list | Cmd+W |
 | Switch tab | Next / previous terminal tab | Cmd+Shift+\] / \[ |
