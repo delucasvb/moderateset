@@ -19,6 +19,7 @@ const api: Api = {
   reorder: (ids) => ipcRenderer.invoke('sessions:reorder', ids),
   copyResume: (id) => ipcRenderer.invoke('copy:resume', id),
   openFolder: (id) => ipcRenderer.invoke('shell:openFolder', id),
+  newSession: (cwd) => ipcRenderer.invoke('session:new', cwd),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   pickFolder: (title, defaultPath) => ipcRenderer.invoke('dialog:pickFolder', title, defaultPath),

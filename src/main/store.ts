@@ -80,10 +80,22 @@ export function cleanPatch(p: unknown): Partial<Meta> {
   return out
 }
 
-/** Merge history with user metadata; sorted, see sortSessions. */
-export function merge(history: HistoryInfo[], meta: MetaMap, exists: (path: string) => boolean): Session[] {
+/** A session started from the app that has no history yet (Claude Code writes it on the first prompt). */
+export interface NewSession {
+  id: string
+  cwd: string
+  createdAt: string
+}
+
+/** Merge history, new sessions and user metadata; sorted, see sortSessions. */
+export function merge(history: HistoryInfo[], meta: MetaMap, exists: (path: string) => boolean, fresh: NewSession[] = []): Session[] {
   const out: Session[] = history.map((h) => ({ ...DEFAULT_META, ...meta[h.id], ...h, historyMissing: false, cwdExists: exists(h.cwd) }))
   const known = new Set(history.map((h) => h.id))
+  for (const n of fresh) {
+    if (known.has(n.id)) continue // history arrived: the real record wins
+    out.push({ ...DEFAULT_META, ...meta[n.id], ...n, lastActiveAt: n.createdAt, isNew: true, historyMissing: false, cwdExists: exists(n.cwd) })
+    known.add(n.id)
+  }
   for (const [id, m] of Object.entries(meta))
     if (!known.has(id)) out.push({ ...DEFAULT_META, ...m, id, historyMissing: true, cwdExists: false })
   return sortSessions(out)

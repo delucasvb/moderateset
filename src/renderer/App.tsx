@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Command, Meta, Session, Settings } from '../shared/types'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
-import { api, cannotResume, title } from './format'
+import { api, cannotCopy, cannotResume, title } from './format'
 import { CloseIcon } from './icons'
 import { buildSearch } from './search'
 import { focusTerm, restart, writeNote } from './Terminal'
@@ -11,6 +11,22 @@ import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
 
 const isShell = (termId: string) => termId.includes(':shell:')
+
+// Folder of the last new session, remembered per machine as the picker's starting point.
+const lastFolder = () => {
+  try {
+    return localStorage.getItem('lastNewSessionFolder') ?? undefined
+  } catch {
+    return undefined
+  }
+}
+const rememberFolder = (dir: string) => {
+  try {
+    localStorage.setItem('lastNewSessionFolder', dir)
+  } catch {
+    // not remembered; the picker starts at home next time
+  }
+}
 
 /** Spaces without one shell; the active shell moves to the last one left. */
 function withoutShell(all: Record<string, Space>, sessionId: string, termId: string): Record<string, Space> {
@@ -128,7 +144,7 @@ export function App() {
   }
   const copy = (id: string) => {
     const s = find(id)
-    if (!s || isRunning(id) || cannotResume(s)) return
+    if (!s || isRunning(id) || cannotCopy(s)) return
     void api.copyResume(id).then((cmd) => {
       if (!cmd) return
       setToast(cmd)
@@ -170,7 +186,22 @@ export function App() {
     const i = sp.activeShell ? sp.shells.indexOf(sp.activeShell) : -1
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
+  /** Ask for a folder, then start a fresh Claude Code session there in a new tab. */
+  const newSession = async () => {
+    const dir = await api.pickFolder('Choose a folder for the new session', lastFolder() ?? api.home)
+    if (!dir) return
+    const id = await api.newSession(dir)
+    if (!id) return
+    rememberFolder(dir)
+    setSessions(await api.listSessions()) // includes the new row, so play() can find it
+    openTab(id)
+    updateSpace(id, (sp) => ({ ...sp, claude: true }))
+    setSelectedId(id)
+    setQuery('')
+    setFilter('All')
+  }
   const commands: Record<Command, () => void> = {
+    newSession: () => void newSession(),
     copy: () => selected && copy(selected.id),
     pin: () => selected && patch(selected.id, { pinned: !selected.pinned }),
     // Close what has focus: a shell closes alone; anywhere else the whole session tab closes.
@@ -245,6 +276,7 @@ export function App() {
         onCopy={copy}
         onPin={(id) => patch(id, { pinned: !find(id)?.pinned })}
         onReorder={reorder}
+        onNewSession={() => void newSession()}
         toast={toast}
       />
 

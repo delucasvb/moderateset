@@ -37,6 +37,8 @@ function buildMenu() {
     {
       label: 'Session',
       submenu: [
+        { label: 'New Session…', accelerator: 'Cmd+N', click: send('newSession') },
+        { type: 'separator' },
         { label: 'Copy Resume Command', accelerator: 'Cmd+Shift+C', click: send('copy') },
         { label: 'Pin / Unpin', accelerator: 'Cmd+P', click: send('pin') },
         { type: 'separator' },

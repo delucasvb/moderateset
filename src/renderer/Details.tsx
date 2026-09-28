@@ -1,6 +1,6 @@
 import type { Meta, Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
-import { api, cannotResume, day, tildify } from './format'
+import { api, cannotCopy, cannotResume, day, tildify } from './format'
 import { PanelIcon } from './icons'
 
 interface Props {
@@ -14,6 +14,7 @@ interface Props {
 
 export function Details({ session: s, running, onChange, onPlay, onCopy, onHide }: Props) {
   const blocked = s && cannotResume(s)
+  const noCopy = s && cannotCopy(s)
   return (
     <aside className="details">
       <div className="details-head">
@@ -67,15 +68,21 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
                 </div>
                 {s.gitBranch && <div className="fact"><span>Branch</span><span className="mono">{s.gitBranch}</span></div>}
                 <div className="fact"><span>Created</span><span>{day(s.createdAt)}</span></div>
-                <div className="fact"><span>Messages</span><span>{s.messageCount}</span></div>
-                <div className="fact stacked"><span>First prompt</span><span>"{s.firstPrompt}"</span></div>
+                {s.isNew ? (
+                  <div className="hint">New session: Claude Code saves it to its history after your first prompt.</div>
+                ) : (
+                  <>
+                    <div className="fact"><span>Messages</span><span>{s.messageCount}</span></div>
+                    <div className="fact stacked"><span>First prompt</span><span>"{s.firstPrompt}"</span></div>
+                  </>
+                )}
               </>
             )}
           </div>
 
           <div className="actions">
             <button type="button" className="btn-primary" onClick={onPlay} disabled={!!blocked} title={blocked}>{running ? 'Go to tab' : 'Resume'}</button>
-            <button type="button" className="btn-secondary" onClick={onCopy} disabled={running || !!blocked} title={blocked ?? (running ? 'Already running in a tab' : 'Copy resume command')}>
+            <button type="button" className="btn-secondary" onClick={onCopy} disabled={running || !!noCopy} title={noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')}>
               Copy command
             </button>
           </div>

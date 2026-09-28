@@ -9,7 +9,11 @@ export const statusColor: Record<Status, string> = {
 }
 
 /** Name, else Claude Code's auto title, else the quoted first prompt. CSS truncates it where needed. */
-export const title = (s: Session): string => s.name || s.aiTitle || (s.firstPrompt ? `"${s.firstPrompt}"` : s.id.slice(0, 8))
+export const title = (s: Session): string =>
+  s.name || s.aiTitle || (s.firstPrompt ? `"${s.firstPrompt}"` : s.isNew ? 'New session' : s.id.slice(0, 8))
+
+/** Why Copy is unavailable (beyond cannotResume and running), or undefined. */
+export const cannotCopy = (s: Session): string | undefined => cannotResume(s) ?? (s.isNew ? 'Available after the first prompt' : undefined)
 
 /** onMouseEnter: native tooltip with the full text, only while CSS cuts it off with an ellipsis. */
 export function tooltipIfTruncated(e: { currentTarget: HTMLElement }) {

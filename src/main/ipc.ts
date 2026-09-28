@@ -1,10 +1,11 @@
-import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { scanHistory, watchHistory, type HistoryCache } from './history'
 import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
-import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap } from './store'
+import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
 import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
 
@@ -20,7 +21,12 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
   let cache: HistoryCache = new Map()
   let stopWatching = () => {}
 
-  const list = (): Session[] => merge(history, meta, existsSync)
+  // Sessions started here that Claude Code hasn't written history for yet. Runtime only.
+  const fresh = new Map<string, NewSession>()
+  const list = (): Session[] => {
+    for (const h of history) fresh.delete(h.id) // history arrived
+    return merge(history, meta, existsSync, [...fresh.values()])
+  }
   const push = () => send('sessions:changed', list())
 
   // Metadata edits land in `meta` at once; the disk write is debounced and serialised.
@@ -105,13 +111,14 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
     const w = win()
     if (!s || !w) return
     const act = (action: SessionAction) => () => send('session:action', action, s.id)
-    const canResume = !!resumable(s.id)
+    const canStart = !!startable(s.id)
+    const canResume = !!resumable(s.id) // Copy needs history: `--resume` fails before the first prompt
     const running = isRunning(s.id)
     const hint = (accelerator: string) => ({ accelerator, registerAccelerator: false }) // shown, not bound
     Menu.buildFromTemplate([
-      { label: running ? 'Go to Tab' : 'Resume', enabled: canResume, click: act('resume'), ...hint('Enter') },
+      { label: running ? 'Go to Tab' : 'Resume', enabled: canStart, click: act('resume'), ...hint('Enter') },
       { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
-      { label: 'Open Shell', enabled: canResume, click: act('shell'), ...hint('Cmd+T') },
+      { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint('Cmd+T') },
       { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },
       { type: 'separator' },
       { type: 'header', label: 'Status' },
@@ -134,15 +141,37 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
     const h = typeof id === 'string' ? history.find((x) => x.id === id) : undefined
     return h && existsSync(h.cwd) ? h : undefined
   }
+  /** Like resumable, but also a new session without history yet. */
+  const startable = (id: unknown) => {
+    const h = resumable(id)
+    if (h) return { id: h.id, cwd: h.cwd, isNew: false }
+    const n = typeof id === 'string' ? fresh.get(id) : undefined
+    return n && existsSync(n.cwd) ? { id: n.id, cwd: n.cwd, isNew: true } : undefined
+  }
+
+  ipcMain.handle('session:new', (_e, cwd: unknown) => {
+    if (typeof cwd !== 'string' || !isAbsolute(cwd)) return undefined
+    try {
+      if (!statSync(cwd).isDirectory()) return undefined
+    } catch {
+      return undefined
+    }
+    const n: NewSession = { id: randomUUID(), cwd: resolve(cwd), createdAt: new Date().toISOString() }
+    fresh.set(n.id, n)
+    meta[n.id] = { ...meta[n.id], status: 'In Progress' } // new work; existing sessions default to Parked
+    scheduleSave()
+    push()
+    return n.id
+  })
   const num = (n: unknown) => (typeof n === 'number' && isFinite(n) ? n : 0)
 
   // A terminal id is a session id (Claude) or `<session id>:shell:<n>`. The session must be known.
   ipcMain.handle('pty:open', (_e, termId: unknown, cols: unknown, rows: unknown) => {
     if (typeof termId !== 'string') return false
     const shell = SHELL_TERM.exec(termId)
-    const h = resumable(shell ? shell[1] : termId)
+    const h = startable(shell ? shell[1] : termId)
     if (!h) return false
-    openPty(termId, h.id, shell ? 'shell' : 'claude', h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
+    openPty(termId, h.id, shell ? 'shell' : h.isNew ? 'new' : 'claude', h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
       data: (sid, data) => send('pty:data', sid, data),
       exit: (sid, code) => send('pty:exit', sid, code),
     })
@@ -150,11 +179,24 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
   })
   ipcMain.on('pty:write', (_e, id: unknown, data: unknown) => typeof id === 'string' && typeof data === 'string' && writePty(id, data))
   ipcMain.on('pty:resize', (_e, id: unknown, cols: unknown, rows: unknown) => typeof id === 'string' && resizePty(id, num(cols), num(rows)))
-  ipcMain.on('pty:close', (_e, id: unknown) => typeof id === 'string' && closePty(id))
+  ipcMain.on('pty:close', (_e, id: unknown) => {
+    if (typeof id !== 'string') return
+    closePty(id)
+    // A new session closed before its first prompt has nothing to resume: drop it.
+    // Rescan first, so a prompt written just now isn't lost to the watcher's debounce.
+    if (fresh.has(id))
+      void scanHistory(settings.historyDir, cache).then((h) => {
+        history = h
+        if (history.some((x) => x.id === id) || !fresh.delete(id)) return
+        delete meta[id]
+        scheduleSave()
+        push()
+      })
+  })
 
   // By session id, never a raw path from the renderer. Resolves to an error message, or '' on success.
   ipcMain.handle('shell:openFolder', async (_e, id: unknown) => {
-    const h = resumable(id)
+    const h = startable(id)
     return h ? shell.openPath(h.cwd) : 'Folder no longer exists'
   })
 

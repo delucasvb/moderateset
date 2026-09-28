@@ -51,6 +51,9 @@ input, textarea, select { font: inherit; }
 .section { padding: 10px 12px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-muted); }
 /* Sticky inside its group: it stays on top while the group scrolls, then the next header pushes it out. */
 .group > .section { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); }
+.new-session { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; margin: 2px 0 6px; border: 1px dashed var(--border-input); border-radius: 8px; background: transparent; color: var(--text); font-size: 14px; font-weight: 500; }
+.new-session span { font-size: 18px; line-height: 1; color: var(--text-label); }
+.new-session:hover { background: var(--bg-input); border-style: solid; }
 .empty { padding: 24px 12px; font-size: 13px; color: var(--text-muted); }
 .split { flex-shrink: 0; height: 7px; margin-top: -3px; margin-bottom: -4px; position: relative; z-index: 3; cursor: row-resize; touch-action: none; }
 .split::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; height: 1px; background: var(--border); }

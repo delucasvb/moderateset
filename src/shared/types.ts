@@ -39,6 +39,8 @@ export interface HistoryInfo {
 /** Merged view: user metadata plus facts read from Claude Code history. */
 export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
   id: string
+  /** Started from the app; Claude Code writes its history on the first prompt. */
+  isNew?: boolean
   historyMissing: boolean
   cwdExists: boolean
 }
@@ -57,6 +59,7 @@ export type SessionAction = 'resume' | 'copy' | 'pin' | 'shell'
 
 /** Menu and shortcut commands sent from main. */
 export type Command =
+  | 'newSession'
   | 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'search' | 'settings'
   | 'newShell' | 'toggleShells' | 'nextShell' | 'prevShell'
 
@@ -72,6 +75,8 @@ export interface Api {
   updateMeta(id: string, patch: Partial<Meta>): Promise<void>
   /** New order of one group (pinned or not), top to bottom. */
   reorder(ids: string[]): Promise<void>
+  /** Start a new Claude Code session in `cwd`. Returns its id, or undefined if the folder is unusable. */
+  newSession(cwd: string): Promise<string | undefined>
   /** Show the session's folder in Finder. */
   openFolder(id: string): Promise<void>
   /** Puts the resume command on the clipboard and returns it; undefined if refused (e.g. running). */

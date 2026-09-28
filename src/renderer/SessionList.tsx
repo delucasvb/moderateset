@@ -3,7 +3,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
-import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
+import { ago, api, cannotCopy, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
 import { CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 
@@ -31,6 +31,7 @@ interface Props {
   onPin: (id: string) => void
   /** New top-to-bottom order of one group. */
   onReorder: (ids: string[]) => void
+  onNewSession: () => void
   toast?: string
 }
 
@@ -92,6 +93,9 @@ export function SessionList({ searchRef, ...p }: Props) {
           )}
           <div className="group">
             <div className="section">ALL SESSIONS · {rest.length}</div>
+            <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new Claude Code session in a folder you choose (⌘N)">
+              <span aria-hidden="true">+</span> New session
+            </button>
             {rows(rest)}
             {p.sessions.length === 0 &&
           (p.total === 0 ? (
@@ -140,7 +144,8 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: s.id, disabled: !canDrag })
   const running = p.isRunning(s.id)
   const blocked = cannotResume(s)
-  const copyTitle = blocked ?? (running ? 'Already running in a tab' : 'Copy resume command')
+  const noCopy = cannotCopy(s)
+  const copyTitle = noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')
   return (
     <div
       ref={setNodeRef}
@@ -170,7 +175,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
         </span>
         <span className="row-meta">
           <span className="dot" style={{ background: statusColor[s.status] }} />
-          <span onMouseEnter={tooltipIfTruncated}>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${ago(s.lastActiveAt)}`}</span>
+          <span onMouseEnter={tooltipIfTruncated}>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${s.isNew ? 'new' : ago(s.lastActiveAt)}`}</span>
           {running && <span className="running">· running</span>}
           {p.shellCount(s.id) > 0 && <span className="running">· {p.shellCount(s.id) === 1 ? '1 shell' : `${p.shellCount(s.id)} shells`}</span>}
         </span>
@@ -178,7 +183,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
       <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
         <PinIcon on={s.pinned} />
       </button>
-      <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!blocked} aria-label={copyTitle} title={copyTitle}>
+      <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!noCopy} aria-label={copyTitle} title={copyTitle}>
         <CopyIcon />
       </button>
       <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked} aria-label="Resume session" title={blocked ?? 'Resume'}>

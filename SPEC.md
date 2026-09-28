@@ -135,6 +135,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 
 | Action | Behaviour | Shortcut |
 | --- | --- | --- |
+| New session | "+ New session" at the top of All sessions: pick a folder (starts at the last one used), then Claude Code starts there in a new tab (`claude --session-id <new uuid>`). The row shows "New session", status In Progress, until Claude Code writes its history on the first prompt. Closed before any prompt, it disappears. Copy is available after the first prompt | Cmd+N |
 | Play | Opens a terminal tab in the app and resumes the session; if it's already open, focuses that tab | Enter, or double-click the row |
 | Copy | Copies the resume command to the clipboard, shows "Copied". Disabled while the session is open in a tab, to avoid a duplicate resume | Cmd+Shift+C |
 | Close tab | Ends that Claude Code process and its shells; the session stays in the list. With focus in a shell, closes only that shell | Cmd+W |

@@ -22,14 +22,16 @@ export interface PtyEvents {
 }
 
 /**
- * Start a terminal in cwd: `claude --resume <sessionId>`, or an interactive login shell.
+ * Start a terminal in cwd: Claude Code (`--resume <sessionId>`, or `--session-id <sessionId>` for a
+ * session without history yet), or an interactive login shell.
  * No-op if that terminal already runs. `sessionId` must be validated: it is part of a shell command.
  */
-export function openPty(termId: string, sessionId: string, kind: 'claude' | 'shell', cwd: string, cols: number, rows: number, on: PtyEvents): void {
+export function openPty(termId: string, sessionId: string, kind: 'claude' | 'new' | 'shell', cwd: string, cols: number, rows: number, on: PtyEvents): void {
   if (ptys.has(termId)) return
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
   const shell = process.env.SHELL || '/bin/zsh'
-  const args = kind === 'claude' ? ['-l', '-i', '-c', `exec claude --resume ${sessionId}`] : ['-l']
+  const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}`, shell: '' }[kind]
+  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec claude ${claude}`]
   const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
   ptys.set(termId, p)
   p.onData((d) => on.data(termId, d))

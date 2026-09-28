@@ -76,3 +76,13 @@ test('cleanSettings: metadata file may never live in Claude Code\'s folder', () 
   expect(cleanSettings({ metaFile: '/h/other/../.claude/x/sessions.json' }, DEF, '/h/.claude').metaFile).toBe(DEF.metaFile)
   expect(cleanSettings({ metaFile: '/h/.claudette/sessions.json' }, DEF, '/h/.claude').metaFile).toBe('/h/.claudette/sessions.json')
 })
+
+test('merge: new sessions show until their history arrives', () => {
+  const n = { id: 'n1', cwd: '/r/n1', createdAt: '2026-09-01' }
+  const [s] = merge([], { n1: { status: 'In Progress' } }, () => true, [n])
+  expect(s).toMatchObject({ id: 'n1', isNew: true, historyMissing: false, status: 'In Progress', lastActiveAt: '2026-09-01' })
+  const merged = merge([h('n1', '2026-09-01')], { n1: { status: 'In Progress' } }, () => true, [n])
+  expect(merged).toHaveLength(1)
+  expect(merged[0]).toMatchObject({ id: 'n1', firstPrompt: 'n1', status: 'In Progress' })
+  expect(merged[0].isNew).toBeUndefined()
+})
