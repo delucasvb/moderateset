@@ -17,6 +17,7 @@ const api: Api = {
   updateMeta: (id, patch) => ipcRenderer.invoke('meta:update', id, patch),
   reorder: (ids) => ipcRenderer.invoke('sessions:reorder', ids),
   copyResume: (id) => ipcRenderer.invoke('copy:resume', id),
+  openFolder: (id) => ipcRenderer.invoke('shell:openFolder', id),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   pickFolder: (title, defaultPath) => ipcRenderer.invoke('dialog:pickFolder', title, defaultPath),

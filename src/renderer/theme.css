@@ -119,6 +119,8 @@ input, textarea, select { font: inherit; }
 .facts .section { padding: 0; }
 .fact { display: flex; gap: 8px; }
 .fact > span { min-width: 0; overflow-wrap: anywhere; }
+.link { min-width: 0; padding: 0; border: none; background: none; text-align: left; font-size: inherit; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--border-input); text-underline-offset: 3px; }
+.link:hover { text-decoration-color: currentColor; }
 .fact > span:first-child { width: 84px; flex-shrink: 0; color: var(--text-muted); }
 .fact.stacked { flex-direction: column; gap: 4px; }
 .fact.stacked > span:first-child { width: auto; }

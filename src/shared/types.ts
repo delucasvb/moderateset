@@ -68,6 +68,8 @@ export interface Api {
   updateMeta(id: string, patch: Partial<Meta>): Promise<void>
   /** New order of one group (pinned or not), top to bottom. */
   reorder(ids: string[]): Promise<void>
+  /** Show the session's folder in Finder. */
+  openFolder(id: string): Promise<void>
   /** Puts the resume command on the clipboard and returns it; undefined if refused (e.g. running). */
   copyResume(id: string): Promise<string | undefined>
   getSettings(): Promise<Settings>

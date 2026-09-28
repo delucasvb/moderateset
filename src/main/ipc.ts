@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { clipboard, dialog, ipcMain, Menu, type BrowserWindow } from 'electron'
+import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { scanHistory, watchHistory, type HistoryCache } from './history'
 import { closePty, isRunning, openPty, resizePty, writePty } from './pty'
 import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap } from './store'
@@ -147,6 +147,12 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
   ipcMain.on('pty:write', (_e, id: unknown, data: unknown) => typeof id === 'string' && typeof data === 'string' && writePty(id, data))
   ipcMain.on('pty:resize', (_e, id: unknown, cols: unknown, rows: unknown) => typeof id === 'string' && resizePty(id, num(cols), num(rows)))
   ipcMain.on('pty:close', (_e, id: unknown) => typeof id === 'string' && closePty(id))
+
+  // By session id, never a raw path from the renderer. Resolves to an error message, or '' on success.
+  ipcMain.handle('shell:openFolder', async (_e, id: unknown) => {
+    const h = resumable(id)
+    return h ? shell.openPath(h.cwd) : 'Folder no longer exists'
+  })
 
   // Refused while the session runs in a tab: a second resume would fork the conversation.
   ipcMain.handle('copy:resume', (_e, id: unknown) => {

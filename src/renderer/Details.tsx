@@ -1,6 +1,6 @@
 import type { Meta, Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
-import { cannotResume, day, tildify } from './format'
+import { api, cannotResume, day, tildify } from './format'
 import { PanelIcon } from './icons'
 
 interface Props {
@@ -55,7 +55,16 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
               <div className="hint">History missing: Claude Code no longer has this session. Your notes are kept.</div>
             ) : (
               <>
-                <div className="fact"><span>Folder</span><span className="mono">{tildify(s.cwd)}</span></div>
+                <div className="fact">
+                  <span>Folder</span>
+                  {s.cwdExists ? (
+                    <button type="button" className="mono link" onClick={() => void api.openFolder(s.id)} title="Open in Finder">
+                      {tildify(s.cwd)}
+                    </button>
+                  ) : (
+                    <span className="mono" title="Folder no longer exists">{tildify(s.cwd)}</span>
+                  )}
+                </div>
                 {s.gitBranch && <div className="fact"><span>Branch</span><span className="mono">{s.gitBranch}</span></div>}
                 <div className="fact"><span>Created</span><span>{day(s.createdAt)}</span></div>
                 <div className="fact"><span>Messages</span><span>{s.messageCount}</span></div>
