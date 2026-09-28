@@ -8,11 +8,14 @@ export const statusColor: Record<Status, string> = {
   Done: 'var(--status-done)',
 }
 
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s)
+/** Name, else Claude Code's auto title, else the quoted first prompt. CSS truncates it where needed. */
+export const title = (s: Session): string => s.name || s.aiTitle || (s.firstPrompt ? `"${s.firstPrompt}"` : s.id.slice(0, 8))
 
-/** Name, else Claude Code's auto title, else the quoted first prompt. */
-export const title = (s: Session): string =>
-  s.name || s.aiTitle || (s.firstPrompt ? `"${clip(s.firstPrompt, 30)}"` : s.id.slice(0, 8))
+/** onMouseEnter: native tooltip with the full text, only while CSS cuts it off with an ellipsis. */
+export function tooltipIfTruncated(e: { currentTarget: HTMLElement }) {
+  const el = e.currentTarget
+  el.title = el.scrollWidth > el.clientWidth ? (el.textContent ?? '') : ''
+}
 
 export const folderName = (cwd = ''): string => cwd.split('/').pop() || cwd
 

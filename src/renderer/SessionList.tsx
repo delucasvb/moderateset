@@ -3,7 +3,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import type { RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
-import { ago, cannotResume, folderName, statusColor, title, tildify } from './format'
+import { ago, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
 import { CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 
 export type Filter = 'All' | Status
@@ -128,10 +128,12 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
         <HandleIcon />
       </button>
       <button type="button" className="row-main" data-id={s.id} onClick={() => p.onSelect(s.id)} onDoubleClick={() => p.onPlay(s.id)}>
-        <span className="row-name">{title(s)}</span>
+        <span className="row-name" onMouseEnter={tooltipIfTruncated}>
+          {title(s)}
+        </span>
         <span className="row-meta">
           <span className="dot" style={{ background: statusColor[s.status] }} />
-          <span>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${ago(s.lastActiveAt)}`}</span>
+          <span onMouseEnter={tooltipIfTruncated}>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${ago(s.lastActiveAt)}`}</span>
           {running && <span className="running">· running</span>}
         </span>
       </button>
