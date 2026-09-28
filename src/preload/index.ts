@@ -21,6 +21,7 @@ const api: Api = {
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   pickFolder: (title, defaultPath) => ipcRenderer.invoke('dialog:pickFolder', title, defaultPath),
   onCommand: (cb) => listen<[Command]>('command', cb),
+  showSessionMenu: (id) => void ipcRenderer.invoke('menu:session', id),
   pty: {
     open: (id, cols, rows) => ipcRenderer.invoke('pty:open', id, cols, rows),
     write: (id, data) => ipcRenderer.send('pty:write', id, data),

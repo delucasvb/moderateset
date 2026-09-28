@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { clipboard, dialog, ipcMain, type BrowserWindow } from 'electron'
+import { clipboard, dialog, ipcMain, Menu, type BrowserWindow } from 'electron'
 import { scanHistory, watchHistory, type HistoryCache } from './history'
 import { closePty, isRunning, openPty, resizePty, writePty } from './pty'
 import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap } from './store'
 import { resumeCommand } from '../shared/resume'
-import type { HistoryInfo, Session, Settings } from '../shared/types'
+import { STATUSES, type HistoryInfo, type Session, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
 
@@ -96,6 +96,26 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
       if (typeof id === 'string') meta[id] = { ...meta[id], order: i }
     })
     scheduleSave()
+  })
+
+  // Right-click on a row: native menu to change the status. Main applies it and pushes the list.
+  ipcMain.handle('menu:session', (_e, id: unknown) => {
+    const s = typeof id === 'string' ? list().find((x) => x.id === id) : undefined
+    const w = win()
+    if (!s || !w) return
+    Menu.buildFromTemplate(
+      STATUSES.map((status) => ({
+        label: `Mark as ${status}`,
+        type: 'radio',
+        checked: s.status === status,
+        click: () => {
+          if (s.status === status) return
+          meta[s.id] = { ...meta[s.id], status }
+          scheduleSave()
+          push()
+        },
+      })),
+    ).popup({ window: w })
   })
 
   /** Session that can be resumed: known to history and its folder still exists. */

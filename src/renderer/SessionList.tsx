@@ -3,7 +3,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
-import { ago, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
+import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
 import { CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 
 export type Filter = 'All' | Status
@@ -141,6 +141,10 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
     <div
       ref={setNodeRef}
       className={'row' + (s.id === p.selectedId ? ' selected' : '') + (isDragging ? ' dragging' : '')}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        api.showSessionMenu(s.id)
+      }}
       // Vertical only: the x offset is dropped on purpose.
       style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
     >

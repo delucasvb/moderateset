@@ -73,6 +73,8 @@ export interface Api {
   /** Native folder picker; undefined when cancelled. */
   pickFolder(title: string, defaultPath?: string): Promise<string | undefined>
   onCommand(cb: (cmd: Command) => void): () => void
+  /** Native right-click menu for a session row (change status). Changes arrive via onSessions. */
+  showSessionMenu(id: string): void
   pty: {
     /** Start the session in a terminal; no-op if it runs already. False if it cannot be resumed. */
     open(id: string, cols: number, rows: number): Promise<boolean>
