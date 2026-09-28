@@ -1,6 +1,6 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import type { RefObject } from 'react'
+import { useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { ago, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
@@ -35,6 +35,8 @@ export function SessionList({ searchRef, ...p }: Props) {
   const done = p.sessions.filter((s) => s.status === 'Done')
   const pinned = p.sessions.filter((s) => s.pinned && s.status !== 'Done')
   const rest = p.sessions.filter((s) => !s.pinned && s.status !== 'Done')
+  const asideRef = useRef<HTMLElement>(null)
+  const [doneHeight, setDoneHeight] = useState(loadDoneHeight)
   // ponytail: reorder only the full list; dropping into a filtered subset has no clear meaning.
   const canDrag = !p.query.trim() && p.filter === 'All'
   const sensors = useSensors(
@@ -58,7 +60,7 @@ export function SessionList({ searchRef, ...p }: Props) {
   )
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" ref={asideRef}>
       <div className="sidebar-head">
         <div className="app-title">Moderateset</div>
         <label className="search">
@@ -77,11 +79,17 @@ export function SessionList({ searchRef, ...p }: Props) {
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <div className="list">
-          {pinned.length > 0 && <div className="section">PINNED</div>}
-          {rows(pinned)}
-          <div className="section">ALL SESSIONS</div>
-          {rows(rest)}
-          {p.sessions.length === 0 &&
+          {/* One wrapper per group, so each sticky header gets pushed out by the next. */}
+          {pinned.length > 0 && (
+            <div className="group">
+              <div className="section">PINNED · {pinned.length}</div>
+              {rows(pinned)}
+            </div>
+          )}
+          <div className="group">
+            <div className="section">ALL SESSIONS · {rest.length}</div>
+            {rows(rest)}
+            {p.sessions.length === 0 &&
           (p.total === 0 ? (
             <div className="empty">
               No sessions found in {tildify(p.historyDir)}
@@ -92,14 +100,25 @@ export function SessionList({ searchRef, ...p }: Props) {
           ) : (
             <div className="empty">No sessions match your search.</div>
           ))}
+          </div>
         </div>
 
         {/* Docked below the scrolling list, so it is always in view. Its rows scroll inside it. */}
         {done.length > 0 && (
-          <div className="done-section">
-            <div className="section">DONE · {done.length}</div>
-            <div className="done-rows">{rows(done)}</div>
-          </div>
+          <>
+            <div
+              className="split"
+              role="separator"
+              aria-orientation="horizontal"
+              title="Drag to resize. Double-click to reset."
+              onPointerDown={(e) => startResize(e, asideRef.current, setDoneHeight)}
+              onDoubleClick={() => setDoneHeight(saveDoneHeight(undefined))}
+            />
+            <div className="done-section" style={doneHeight ? { height: doneHeight, maxHeight: 'calc(100% - 220px)' } : undefined}>
+              <div className="section">DONE · {done.length}</div>
+              <div className="done-rows">{rows(done)}</div>
+            </div>
+          </>
         )}
       </DndContext>
 
@@ -158,4 +177,41 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
       </button>
     </div>
   )
+}
+
+// Height of the Done section, remembered per machine. Undefined means "fit content, max 40%".
+const DONE_HEIGHT_KEY = 'doneHeight'
+function loadDoneHeight(): number | undefined {
+  try {
+    const v = Number(localStorage.getItem(DONE_HEIGHT_KEY))
+    return v > 0 ? v : undefined
+  } catch {
+    return undefined
+  }
+}
+function saveDoneHeight(h: number | undefined): number | undefined {
+  try {
+    if (h) localStorage.setItem(DONE_HEIGHT_KEY, String(Math.round(h)))
+    else localStorage.removeItem(DONE_HEIGHT_KEY)
+  } catch {
+    // storage unavailable: the height just isn't remembered
+  }
+  return h
+}
+
+/** Drag the divider: the Done section's height follows the pointer, saved on release. */
+function startResize(e: ReactPointerEvent<HTMLDivElement>, aside: HTMLElement | null, set: (h: number | undefined) => void) {
+  if (!aside || e.button !== 0) return
+  const el = e.currentTarget
+  el.setPointerCapture(e.pointerId)
+  const bottom = aside.getBoundingClientRect().bottom
+  let h: number | undefined
+  const move = (ev: PointerEvent) => set((h = Math.max(80, bottom - ev.clientY)))
+  const up = () => {
+    el.removeEventListener('pointermove', move)
+    el.removeEventListener('pointerup', up)
+    if (h) saveDoneHeight(h)
+  }
+  el.addEventListener('pointermove', move)
+  el.addEventListener('pointerup', up)
 }

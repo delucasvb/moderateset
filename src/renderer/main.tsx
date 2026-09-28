@@ -8,6 +8,20 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 
+// Auto-hide scrollbars: mark whatever is scrolling for a moment, so CSS shows its thumb.
+const hideTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
+document.addEventListener(
+  'scroll',
+  (e) => {
+    const el = e.target instanceof Element ? e.target : document.scrollingElement
+    if (!el) return
+    el.classList.add('scrolling')
+    clearTimeout(hideTimers.get(el))
+    hideTimers.set(el, setTimeout(() => el.classList.remove('scrolling'), 900))
+  },
+  true,
+)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
