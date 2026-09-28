@@ -31,8 +31,10 @@ interface Props {
 }
 
 export function SessionList({ searchRef, ...p }: Props) {
-  const pinned = p.sessions.filter((s) => s.pinned)
-  const rest = p.sessions.filter((s) => !s.pinned)
+  // Status wins over pin: a Done session sits in Done, and returns to Pinned if reopened.
+  const done = p.sessions.filter((s) => s.status === 'Done')
+  const pinned = p.sessions.filter((s) => s.pinned && s.status !== 'Done')
+  const rest = p.sessions.filter((s) => !s.pinned && s.status !== 'Done')
   // ponytail: reorder only the full list; dropping into a filtered subset has no clear meaning.
   const canDrag = !p.query.trim() && p.filter === 'All'
   const sensors = useSensors(
@@ -42,8 +44,8 @@ export function SessionList({ searchRef, ...p }: Props) {
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
-    const group = [pinned, rest].map((g) => g.map((s) => s.id)).find((ids) => ids.includes(String(active.id)))
-    if (!group?.includes(String(over.id))) return // no dragging between pinned and the rest
+    const group = [pinned, rest, done].map((g) => g.map((s) => s.id)).find((ids) => ids.includes(String(active.id)))
+    if (!group?.includes(String(over.id))) return // no dragging between groups
     p.onReorder(arrayMove(group, group.indexOf(String(active.id)), group.indexOf(String(over.id))))
   }
 
@@ -73,14 +75,13 @@ export function SessionList({ searchRef, ...p }: Props) {
         </div>
       </div>
 
-      <div className="list">
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <div className="list">
           {pinned.length > 0 && <div className="section">PINNED</div>}
           {rows(pinned)}
           <div className="section">ALL SESSIONS</div>
           {rows(rest)}
-        </DndContext>
-        {p.sessions.length === 0 &&
+          {p.sessions.length === 0 &&
           (p.total === 0 ? (
             <div className="empty">
               No sessions found in {tildify(p.historyDir)}
@@ -91,7 +92,16 @@ export function SessionList({ searchRef, ...p }: Props) {
           ) : (
             <div className="empty">No sessions match your search.</div>
           ))}
-      </div>
+        </div>
+
+        {/* Docked below the scrolling list, so it is always in view. Its rows scroll inside it. */}
+        {done.length > 0 && (
+          <div className="done-section">
+            <div className="section">DONE · {done.length}</div>
+            <div className="done-rows">{rows(done)}</div>
+          </div>
+        )}
+      </DndContext>
 
       {p.toast && (
         <div className="toast" role="status">
