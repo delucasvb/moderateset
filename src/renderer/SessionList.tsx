@@ -92,10 +92,13 @@ export function SessionList({ searchRef, ...p }: Props) {
             </div>
           )}
           <div className="group">
-            <div className="section">ALL SESSIONS · {rest.length}</div>
-            <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new Claude Code session in a folder you choose (⌘N)">
-              <span aria-hidden="true">+</span> New session
-            </button>
+            {/* Header and New session stick together, so the button stays in view. */}
+            <div className="group-head">
+              <div className="section">ALL SESSIONS · {rest.length}</div>
+              <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new Claude Code session (⌘N)">
+                <span aria-hidden="true">+</span> New session
+              </button>
+            </div>
             {rows(rest)}
             {p.sessions.length === 0 &&
           (p.total === 0 ? (

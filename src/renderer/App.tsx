@@ -7,6 +7,7 @@ import { CloseIcon } from './icons'
 import { buildSearch } from './search'
 import { focusTerm, restart, writeNote } from './Terminal'
 import { SessionList, type Filter } from './SessionList'
+import { NewSessionDialog } from './NewSessionDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
 
@@ -186,22 +187,24 @@ export function App() {
     const i = sp.activeShell ? sp.shells.indexOf(sp.activeShell) : -1
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
-  /** Ask for a folder, then start a fresh Claude Code session there in a new tab. */
-  const newSession = async () => {
-    const dir = await api.pickFolder('Choose a folder for the new session', lastFolder() ?? api.home)
-    if (!dir) return
-    const id = await api.newSession(dir)
-    if (!id) return
-    rememberFolder(dir)
+  /** Start a fresh Claude Code session in a new tab. False if the folder doesn't exist. */
+  const startSession = async (folder: string, prompt: string) => {
+    const id = await api.newSession(folder, prompt)
+    if (!id) return false
+    rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
     openTab(id)
     updateSpace(id, (sp) => ({ ...sp, claude: true }))
     setSelectedId(id)
     setQuery('')
     setFilter('All')
+    return true
   }
+  const [newOpen, setNewOpen] = useState(false)
+  // Folders of existing sessions, most recently active first: suggestions in the new-session dialog.
+  const recentFolders = [...new Set([...sessions].sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '')).flatMap((s) => (s.cwd ? [s.cwd] : [])))]
   const commands: Record<Command, () => void> = {
-    newSession: () => void newSession(),
+    newSession: () => setNewOpen(true),
     copy: () => selected && copy(selected.id),
     pin: () => selected && patch(selected.id, { pinned: !selected.pinned }),
     // Close what has focus: a shell closes alone; anywhere else the whole session tab closes.
@@ -276,7 +279,7 @@ export function App() {
         onCopy={copy}
         onPin={(id) => patch(id, { pinned: !find(id)?.pinned })}
         onReorder={reorder}
-        onNewSession={() => void newSession()}
+        onNewSession={() => setNewOpen(true)}
         toast={toast}
       />
 
@@ -346,6 +349,9 @@ export function App() {
           onCopy={() => selected && copy(selected.id)}
           onHide={() => setDetailsOpen(false)}
         />
+      )}
+      {newOpen && (
+        <NewSessionDialog initialFolder={lastFolder() ?? api.home} recentFolders={recentFolders} onStart={startSession} onClose={() => setNewOpen(false)} />
       )}
       {settingsOpen && settings && <SettingsDialog settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
     </div>

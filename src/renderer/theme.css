@@ -50,8 +50,9 @@ input, textarea, select { font: inherit; }
 .group { display: flex; flex-direction: column; gap: 2px; }
 .section { padding: 10px 12px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-muted); }
 /* Sticky inside its group: it stays on top while the group scrolls, then the next header pushes it out. */
-.group > .section { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); }
-.new-session { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; margin: 2px 0 6px; border: 1px dashed var(--border-input); border-radius: 8px; background: transparent; color: var(--text); font-size: 14px; font-weight: 500; }
+.group > .section, .group-head { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); }
+.group-head { display: flex; flex-direction: column; padding-bottom: 4px; }
+.new-session { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; margin: 2px 0; border: 1px dashed var(--border-input); border-radius: 8px; background: transparent; color: var(--text); font-size: 14px; font-weight: 500; }
 .new-session span { font-size: 18px; line-height: 1; color: var(--text-label); }
 .new-session:hover { background: var(--bg-input); border-style: solid; }
 .empty { padding: 24px 12px; font-size: 13px; color: var(--text-muted); }
@@ -156,3 +157,16 @@ input, textarea, select { font: inherit; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .check input { width: 16px; height: 16px; accent-color: var(--text); }
 .empty .btn-secondary { display: block; }
+
+/* New session dialog */
+.new-dialog { width: 560px; }
+.new-dialog .actions { justify-content: flex-end; }
+.new-dialog .actions .btn-primary { flex-grow: 0; padding: 0 20px; }
+.combo { position: relative; }
+.combo input { width: 100%; }
+.combo-list { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; background: var(--bg-toast); border: 1px solid var(--border-input); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); max-height: 260px; overflow-y: auto; }
+.combo-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 5px; font-size: 12px; cursor: pointer; }
+.combo-list li.hi, .combo-list li:hover { background: var(--bg-row-selected); }
+.combo-list li .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combo-tag { flex-shrink: 0; font-size: 10px; color: var(--text-muted); letter-spacing: 0.04em; }
+.hint.error { color: var(--status-parked); }

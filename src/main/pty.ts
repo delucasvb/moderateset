@@ -1,6 +1,7 @@
 // Terminal processes, keyed by terminal id: the session id for its Claude Code process,
 // `<session id>:shell:<n>` for a plain shell in the session's folder.
 import { spawn, type IPty } from 'node-pty'
+import { shellQuote } from '../shared/resume'
 
 const ptys = new Map<string, IPty>()
 
@@ -23,14 +24,24 @@ export interface PtyEvents {
 
 /**
  * Start a terminal in cwd: Claude Code (`--resume <sessionId>`, or `--session-id <sessionId>` for a
- * session without history yet), or an interactive login shell.
+ * session without history yet, optionally with an opening `prompt`), or an interactive login shell.
  * No-op if that terminal already runs. `sessionId` must be validated: it is part of a shell command.
  */
-export function openPty(termId: string, sessionId: string, kind: 'claude' | 'new' | 'shell', cwd: string, cols: number, rows: number, on: PtyEvents): void {
+export function openPty(
+  termId: string,
+  sessionId: string,
+  kind: 'claude' | 'new' | 'shell',
+  cwd: string,
+  cols: number,
+  rows: number,
+  on: PtyEvents,
+  prompt?: string,
+): void {
   if (ptys.has(termId)) return
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
   const shell = process.env.SHELL || '/bin/zsh'
-  const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}`, shell: '' }[kind]
+  const opening = prompt ? ` ${shellQuote(prompt)}` : ''
+  const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}${opening}`, shell: '' }[kind]
   const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec claude ${claude}`]
   const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
   ptys.set(termId, p)

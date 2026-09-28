@@ -85,6 +85,8 @@ export interface NewSession {
   id: string
   cwd: string
   createdAt: string
+  /** Opening prompt typed in the app, if any. Shown as the title until history arrives. */
+  firstPrompt?: string
 }
 
 /** Merge history, new sessions and user metadata; sorted, see sortSessions. */

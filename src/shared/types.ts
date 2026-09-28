@@ -75,8 +75,13 @@ export interface Api {
   updateMeta(id: string, patch: Partial<Meta>): Promise<void>
   /** New order of one group (pinned or not), top to bottom. */
   reorder(ids: string[]): Promise<void>
-  /** Start a new Claude Code session in `cwd`. Returns its id, or undefined if the folder is unusable. */
-  newSession(cwd: string): Promise<string | undefined>
+  /**
+   * Start a new Claude Code session in `cwd` (may start with ~), optionally with an opening prompt.
+   * Returns its id, or undefined if the folder doesn't exist.
+   */
+  newSession(cwd: string, prompt?: string): Promise<string | undefined>
+  /** Subfolders for autocomplete: of `partial` if it ends in /, else siblings starting with its last part. */
+  listDirs(partial: string): Promise<string[]>
   /** Show the session's folder in Finder. */
   openFolder(id: string): Promise<void>
   /** Puts the resume command on the clipboard and returns it; undefined if refused (e.g. running). */

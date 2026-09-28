@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { scanHistory, watchHistory, type HistoryCache } from './history'
 import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
@@ -10,6 +11,15 @@ import { resumeCommand } from '../shared/resume'
 import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
+
+const expandHome = (p: string) => (p === '~' || p.startsWith('~/') ? homedir() + p.slice(1) : p)
+function isDir(p: string) {
+  try {
+    return statSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
 
 /** Owns settings and the merged session list, and serves them to the renderer. */
 export async function setupIpc(settingsFile: string, defaults: Settings, win: () => BrowserWindow | undefined) {
@@ -149,14 +159,18 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
     return n && existsSync(n.cwd) ? { id: n.id, cwd: n.cwd, isNew: true } : undefined
   }
 
-  ipcMain.handle('session:new', (_e, cwd: unknown) => {
-    if (typeof cwd !== 'string' || !isAbsolute(cwd)) return undefined
-    try {
-      if (!statSync(cwd).isDirectory()) return undefined
-    } catch {
-      return undefined
-    }
+  // Opening prompts wait here until the session's terminal starts; sent once, never on a restart.
+  const openingPrompts = new Map<string, string>()
+
+  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown) => {
+    const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
+    if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
+    const prompt = typeof promptIn === 'string' ? promptIn.trim() : ''
     const n: NewSession = { id: randomUUID(), cwd: resolve(cwd), createdAt: new Date().toISOString() }
+    if (prompt) {
+      n.firstPrompt = prompt.replace(/\s+/g, ' ').slice(0, 500) // same shape as the history reader's
+      openingPrompts.set(n.id, prompt)
+    }
     fresh.set(n.id, n)
     meta[n.id] = { ...meta[n.id], status: 'In Progress' } // new work; existing sessions default to Parked
     scheduleSave()
@@ -165,16 +179,33 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
   })
   const num = (n: unknown) => (typeof n === 'number' && isFinite(n) ? n : 0)
 
+  // Folder autocomplete for the new-session dialog: subfolders of the typed path that start with its last part.
+  ipcMain.handle('fs:listDirs', async (_e, partialIn: unknown) => {
+    const partial = typeof partialIn === 'string' ? expandHome(partialIn) : ''
+    if (!isAbsolute(partial)) return []
+    const [dir, stem] = partial.endsWith('/') ? [partial, ''] : [dirname(partial), basename(partial)]
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    return entries
+      .filter((d) => (d.isDirectory() || (d.isSymbolicLink() && isDir(join(dir, d.name)))) && (stem.startsWith('.') || !d.name.startsWith('.')))
+      .filter((d) => d.name.toLowerCase().startsWith(stem.toLowerCase()))
+      .map((d) => join(dir, d.name))
+      .sort((a, b) => a.localeCompare(b))
+      .slice(0, 50)
+  })
+
   // A terminal id is a session id (Claude) or `<session id>:shell:<n>`. The session must be known.
   ipcMain.handle('pty:open', (_e, termId: unknown, cols: unknown, rows: unknown) => {
     if (typeof termId !== 'string') return false
     const shell = SHELL_TERM.exec(termId)
     const h = startable(shell ? shell[1] : termId)
     if (!h) return false
-    openPty(termId, h.id, shell ? 'shell' : h.isNew ? 'new' : 'claude', h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
+    const kind = shell ? 'shell' : h.isNew ? 'new' : 'claude'
+    const prompt = kind === 'new' ? openingPrompts.get(h.id) : undefined
+    openingPrompts.delete(h.id)
+    openPty(termId, h.id, kind, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
       data: (sid, data) => send('pty:data', sid, data),
       exit: (sid, code) => send('pty:exit', sid, code),
-    })
+    }, prompt)
     return true
   })
   ipcMain.on('pty:write', (_e, id: unknown, data: unknown) => typeof id === 'string' && typeof data === 'string' && writePty(id, data))
