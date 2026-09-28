@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Meta, Session } from '../shared/types'
 import { sortSessions } from '../shared/order'
-import { resumeCommand } from '../shared/resume'
 import { Details } from './Details'
 import { api, cannotResume, title } from './format'
 import { CloseIcon } from './icons'
 import { buildSearch } from './search'
+import { restart, TerminalView, writeNote } from './Terminal'
 import { SessionList, type Filter } from './SessionList'
 
 export function App() {
@@ -14,6 +14,8 @@ export function App() {
   const [filter, setFilter] = useState<Filter>('All')
   const [selectedId, setSelectedId] = useState<string>()
   const [tabs, setTabs] = useState<string[]>([])
+  // Tabs whose process ended by itself. They stay open, but no longer count as running.
+  const [exited, setExited] = useState<Set<string>>(new Set())
   const [activeTab, setActiveTab] = useState<string>()
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [toast, setToast] = useState<string>()
@@ -24,9 +26,23 @@ export function App() {
     void api.listSessions().then(setSessions)
     return api.onSessions(setSessions)
   }, [])
+  useEffect(
+    () =>
+      api.pty.onExit((id, code) => {
+        writeNote(id, `Claude Code exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
+        setExited((x) => new Set(x).add(id))
+      }),
+    [],
+  )
+  const clearExited = (id: string) =>
+    setExited((x) => {
+      const n = new Set(x)
+      n.delete(id)
+      return n
+    })
 
   const find = (id?: string) => sessions.find((s) => s.id === id)
-  const isRunning = (id: string) => tabs.includes(id)
+  const isRunning = (id: string) => tabs.includes(id) && !exited.has(id)
   // Optimistic: update and re-sort locally, persist in main. Main only pushes on history changes.
   const patch = (id: string, p: Partial<Meta>) => {
     setSessions((all) => sortSessions(all.map((s) => (s.id === id ? { ...s, ...p } : s))))
@@ -47,20 +63,27 @@ export function App() {
   const play = (id: string) => {
     const s = find(id)
     if (!s || cannotResume(s)) return
-    if (!tabs.includes(id)) setTabs([...tabs, id])
+    if (!tabs.includes(id)) setTabs([...tabs, id]) // the new TerminalView starts the process
+    else if (exited.has(id)) {
+      clearExited(id)
+      restart(id)
+    }
     setActiveTab(id)
     setSelectedId(id)
   }
   const copy = (id: string) => {
     const s = find(id)
-    if (!s?.cwd || isRunning(id) || cannotResume(s)) return
-    const cmd = resumeCommand(s.cwd, s.id)
-    void navigator.clipboard?.writeText(cmd).catch(() => {})
-    setToast(cmd)
-    clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(undefined), 2200)
+    if (!s || isRunning(id) || cannotResume(s)) return
+    void api.copyResume(id).then((cmd) => {
+      if (!cmd) return
+      setToast(cmd)
+      clearTimeout(toastTimer.current)
+      toastTimer.current = setTimeout(() => setToast(undefined), 2200)
+    })
   }
   const close = (id: string) => {
+    api.pty.close(id)
+    clearExited(id)
     const rest = tabs.filter((t) => t !== id)
     setTabs(rest)
     if (activeTab === id) {
@@ -69,7 +92,6 @@ export function App() {
     }
   }
 
-  const active = find(activeTab)
   const selected = find(selectedId)
 
   return (
@@ -126,9 +148,10 @@ export function App() {
           )}
         </div>
 
-        {active ? (
-          <FakeTerminal s={active} />
-        ) : (
+        {tabs.map((id) => (
+          <TerminalView key={id} id={id} active={id === activeTab} />
+        ))}
+        {!activeTab && (
           <div className="no-tabs">
             <strong>No sessions open</strong>
             <div>Press Play on a session to resume it here.</div>
@@ -146,31 +169,6 @@ export function App() {
           onHide={() => setDetailsOpen(false)}
         />
       )}
-    </div>
-  )
-}
-
-// ponytail: static stand-in; xterm.js + node-pty replace it in milestone 4.
-function FakeTerminal({ s }: { s: Session }) {
-  const lines: [string, string][] = [
-    ['$ ' + resumeCommand(s.cwd ?? '', s.id), '#8C887F'],
-    [`Resumed session · ${s.messageCount} messages · ${s.gitBranch}`, '#8FB8CC'],
-    ['', ''],
-    ['> ' + s.firstPrompt, '#F2F0EB'],
-    ['', ''],
-    ['  … earlier conversation …', '#7A766F'],
-    ['', ''],
-    ['● Claude Code is ready. What would you like to do next?', '#E3B98A'],
-    ['', ''],
-    ['> ▍', '#F2F0EB'],
-  ]
-  return (
-    <div className="terminal">
-      {lines.map(([t, c], i) => (
-        <div key={i} style={{ color: c }}>
-          {t}
-        </div>
-      ))}
     </div>
   )
 }

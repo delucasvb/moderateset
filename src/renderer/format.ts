@@ -26,6 +26,7 @@ export const cannotResume = (s: Session): string | undefined =>
 export function ago(iso?: string): string {
   if (!iso) return ''
   const min = Math.max(0, (Date.now() - Date.parse(iso)) / 60000)
+  if (min < 1) return 'now'
   if (min < 60) return `${Math.floor(min)}m ago`
   if (min < 60 * 24) return `${Math.floor(min / 60)}h ago`
   return `${Math.floor(min / 60 / 24)}d ago`

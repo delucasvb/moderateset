@@ -54,4 +54,17 @@ export interface Api {
   updateMeta(id: string, patch: Partial<Meta>): Promise<void>
   /** New order of one group (pinned or not), top to bottom. */
   reorder(ids: string[]): Promise<void>
+  /** Puts the resume command on the clipboard and returns it; undefined if refused (e.g. running). */
+  copyResume(id: string): Promise<string | undefined>
+  pty: {
+    /** Start the session in a terminal; no-op if it runs already. False if it cannot be resumed. */
+    open(id: string, cols: number, rows: number): Promise<boolean>
+    write(id: string, data: string): void
+    resize(id: string, cols: number, rows: number): void
+    /** Ends the process. */
+    close(id: string): void
+    onData(cb: (id: string, data: string) => void): () => void
+    /** The process ended by itself (not via close). */
+    onExit(cb: (id: string, code: number) => void): () => void
+  }
 }

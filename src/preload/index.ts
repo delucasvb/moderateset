@@ -1,19 +1,31 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { Api, Session } from '../shared/types'
 
+/** Subscribe to a main → renderer channel; returns an unsubscribe function. */
+function listen<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
+  const h = (_e: IpcRendererEvent, ...args: unknown[]) => cb(...(args as A))
+  ipcRenderer.on(channel, h)
+  return () => void ipcRenderer.off(channel, h)
+}
+
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? ''
 
 const api: Api = {
   home: arg('home'),
   historyDir: arg('history-dir'),
   listSessions: () => ipcRenderer.invoke('sessions:list'),
-  onSessions: (cb) => {
-    const h = (_e: IpcRendererEvent, s: Session[]) => cb(s)
-    ipcRenderer.on('sessions:changed', h)
-    return () => void ipcRenderer.off('sessions:changed', h)
-  },
+  onSessions: (cb) => listen<[Session[]]>('sessions:changed', cb),
   updateMeta: (id, patch) => ipcRenderer.invoke('meta:update', id, patch),
   reorder: (ids) => ipcRenderer.invoke('sessions:reorder', ids),
+  copyResume: (id) => ipcRenderer.invoke('copy:resume', id),
+  pty: {
+    open: (id, cols, rows) => ipcRenderer.invoke('pty:open', id, cols, rows),
+    write: (id, data) => ipcRenderer.send('pty:write', id, data),
+    resize: (id, cols, rows) => ipcRenderer.send('pty:resize', id, cols, rows),
+    close: (id) => ipcRenderer.send('pty:close', id),
+    onData: (cb) => listen<[string, string]>('pty:data', cb),
+    onExit: (cb) => listen<[string, number]>('pty:exit', cb),
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)

@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
-import { ipcMain, type WebContents } from 'electron'
+import { clipboard, ipcMain, type WebContents } from 'electron'
 import { scanHistory, watchHistory, type HistoryCache } from './history'
+import { closePty, isRunning, openPty, resizePty, writePty } from './pty'
 import { cleanPatch, loadMeta, merge, saveMeta, type MetaMap } from './store'
+import { resumeCommand } from '../shared/resume'
 import type { HistoryInfo, Session } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
@@ -40,6 +42,35 @@ export async function setupIpc(historyDir: string, metaFile: string, target: () 
       if (typeof id === 'string') meta[id] = { ...meta[id], order: i }
     })
     scheduleSave()
+  })
+
+  /** Session that can be resumed: known to history and its folder still exists. */
+  const resumable = (id: unknown) => {
+    const h = typeof id === 'string' ? history.find((x) => x.id === id) : undefined
+    return h && existsSync(h.cwd) ? h : undefined
+  }
+  const num = (n: unknown) => (typeof n === 'number' && isFinite(n) ? n : 0)
+
+  ipcMain.handle('pty:open', (_e, id: unknown, cols: unknown, rows: unknown) => {
+    const h = resumable(id)
+    if (!h) return false
+    openPty(h.id, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
+      data: (sid, data) => target()?.send('pty:data', sid, data),
+      exit: (sid, code) => target()?.send('pty:exit', sid, code),
+    })
+    return true
+  })
+  ipcMain.on('pty:write', (_e, id: unknown, data: unknown) => typeof id === 'string' && typeof data === 'string' && writePty(id, data))
+  ipcMain.on('pty:resize', (_e, id: unknown, cols: unknown, rows: unknown) => typeof id === 'string' && resizePty(id, num(cols), num(rows)))
+  ipcMain.on('pty:close', (_e, id: unknown) => typeof id === 'string' && closePty(id))
+
+  // Refused while the session runs in a tab: a second resume would fork the conversation.
+  ipcMain.handle('copy:resume', (_e, id: unknown) => {
+    const h = resumable(id)
+    if (!h || isRunning(h.id)) return undefined
+    const cmd = resumeCommand(h.cwd, h.id)
+    clipboard.writeText(cmd)
+    return cmd
   })
 
   // ponytail: whole-list push on every change; fine for hundreds of sessions.
