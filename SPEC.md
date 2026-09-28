@@ -1,0 +1,204 @@
+# Moderateset — MVP spec
+
+Sep 24, 2026 · @Luke
+
+## Purpose and scope
+
+Moderateset is a small Mac app that lists every Claude Code session on this machine, lets me label and find them, and resumes one in a built-in terminal tab with a single click.
+
+**Must have (MVP)**
+
+- Browse all sessions from Claude Code history, across all repos
+- Add my own metadata per session: name, description, tags, status, notes
+- Search across sessions (my metadata + what Claude Code already stores)
+- Reorder sessions: pin to top and drag to sort
+- Built-in terminal: sessions run in tabs inside the app, next to the session list
+- Play: resume a session in an app tab, or focus its tab if already open
+- Copy: put the resume command on the clipboard, for use in an external terminal
+
+**Nice to have (later)**
+
+- Waiting / done status via Claude Code hooks ("running" comes for free, see Actions)
+- Task list from Obsidian or Jira, linked to sessions
+- Keeping sessions alive after the app closes (e.g. via tmux)
+
+**Out of scope**
+
+- Worktree management, setup scripts, diff review
+- Open in IDE, remote control, automations, Slack/Linear, injected skills
+- Launching external terminal windows
+- Writing to Claude Code's own files
+
+## Stack
+
+Electron + TypeScript end to end: one language for backend and UI, and Node already does everything the app needs.
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Shell | Electron (macOS only) | Mature, no Rust, easy packaging |
+| Main process | Node + TypeScript | Reads session files, writes metadata, runs terminal processes |
+| UI | React + TypeScript (Vite) | Lists, search, drag and drop are well covered |
+| Terminal screen | xterm.js | Same terminal renderer as VS Code |
+| Terminal process | node-pty | Runs `claude --resume` in a real shell per tab |
+| Drag and drop | dnd-kit | Small, maintained |
+| Search | MiniSearch (in memory) | Enough for hundreds of sessions, no database |
+| Storage | One JSON file | Human-readable, easy to back up or sync |
+
+Trade-offs: the app bundle is \~150 MB, and node-pty is a native module that must be rebuilt for Electron (`electron-rebuild`). Both are acceptable for a personal tool.
+
+## Data
+
+Two sources, merged by session ID: Claude Code's history (read-only) and my own metadata file (read-write).
+
+**Source 1 — Claude Code history (read-only)**
+
+- Location: `~/.claude/projects/<encoded-path>/<session-id>.jsonl`
+- Read only what's needed: session ID, working directory, git branch, first user prompt, timestamps, message count
+- Watch the folder for changes so new sessions appear live
+- The format is undocumented: keep all parsing in one module so a format change is a one-file fix
+
+**Source 2 — my metadata (read-write)**
+
+- Location: `~/Library/Application Support/Moderateset/sessions.json` (configurable, e.g. into a synced folder)
+- Sessions without metadata still show, with defaults
+- Metadata for a session whose history was deleted is kept and shown as "history missing"
+
+**Session record (merged view)**
+
+| Field | Source | Notes |
+| --- | --- | --- |
+| `id` | Claude | Key for everything |
+| `cwd` | Claude | Needed to resume |
+| `gitBranch` | Claude | Shown in list |
+| `firstPrompt` | Claude | Fallback title |
+| `createdAt` / `lastActiveAt` | Claude | Sort and "recent" hint |
+| `messageCount` | Claude | Size hint |
+| `name` | Me | Falls back to first prompt |
+| `description` | Me | One or two lines |
+| `tags` | Me | Free text, e.g. repo or theme |
+| `status` | Me | In Progress (blue) / Parked (orange) / Done (green) |
+| `pinned` | Me | Pinned sessions float to the top |
+| `order` | Me | Manual sort position |
+| `notes` | Me | Markdown: where we are, what to ask next |
+| `links` | Me | Empty for now; reserved for tasks (see Future-proofing) |
+
+Open tabs and whether a session is running are runtime state only: they live in memory and are not saved.
+
+## Screens
+
+One window: session list on the left, terminal tabs filling the centre, and a collapsible details panel on the right. Plus a small settings dialog. Dark theme only, with the terminal a shade darker than the side panels. Clickable prototype: [Moderateset prototype](https://claude.ai/artifact/2udhCgENsi4g2KK2YcDo5Q).
+
+**Main window**
+
+```
++----------------------+----------------------------------------+-------------------+
+| [ Search...        ] | [Refactor infer x] [Retro prep 42 x]   | Details       [>] |
+| Status [v] Tags [v]  +----------------------------------------+                   |
+|                      |                                        | Refactor inference|
+| PINNED               |  > claude --resume 3f2a...             | ~/repos/acme      |
+| :: * Refactor infer  |                                        | feat/infer-cfg    |
+|      acme  (o) [>][C]|  Claude Code session output ...        | In Progress       |
+|                      |                                        | #acme #backend    |
+| ALL SESSIONS         |                                        |                   |
+| ::   Retro prep 42   |                                        | Description       |
+|      notes (o) [>][C]|                                        | [ ...           ] |
+| ::   Sprint metrics  |                                        |                   |
+|      metrics   [>][C]|                                        | Notes             |
+| ::   "Fix the ..."   |                                        | [ Where we are:   |
+|      acme      [>][C]|                                        | [ Still to ask:   |
++----------------------+----------------------------------------+-------------------+
+  ::  drag handle   *  pinned   (o)  running in a tab   [>] play   [C] copy
+```
+
+- **Left — session list:** pinned group on top, then one flat list of all sessions in manual order. No grouping by project; tags and filters do that job. Each row shows name (or first prompt), project folder, a running indicator, and the Play and Copy buttons. Clicking a row selects it and shows its details.
+- **Centre — terminal tabs:** one tab per open session, running Claude Code. Closing a tab ends that process; the session stays in the list and can be resumed.
+- **Right — details panel:** editable name, description, tags, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. It follows the active tab, or the selected row if nothing is open.
+- **Empty state:** "No sessions found in \~/.claude/projects" with a button to pick another location. With no tabs open, the centre shows "Press Play on a session to start".
+- **Quitting** with running sessions asks for confirmation, since it stops them.
+
+**Settings dialog**
+
+- Claude Code history folder (default `~/.claude/projects`)
+- Metadata file location
+- Terminal font and size
+- Hide sessions marked Done: on/off
+
+## Actions
+
+Every action works from both the list row and the detail pane, and from the keyboard.
+
+| Action | Behaviour | Shortcut |
+| --- | --- | --- |
+| Play | Opens a terminal tab in the app and resumes the session; if it's already open, focuses that tab | Enter |
+| Copy | Copies the resume command to the clipboard, shows "Copied". Disabled while the session is open in a tab, to avoid a duplicate resume | Cmd+Shift+C |
+| Close tab | Ends that Claude Code process; the session stays in the list | Cmd+W |
+| Switch tab | Next / previous terminal tab | Cmd+Shift+\] / \[ |
+| Toggle details | Shows or hides the right panel | Cmd+I |
+| Search | Filters the list as you type; fuzzy match | Cmd+F |
+| Pin / unpin | Moves the session to or from the pinned group | Cmd+P |
+| Reorder | Drag by the handle; order is saved immediately | — |
+
+Copy moves off Cmd+C, because inside a terminal Cmd+C must keep copying selected text.
+
+**Resume command**
+
+```
+cd '<cwd>' && claude --resume <session-id>
+```
+
+- Paths are shell-quoted so folders with spaces work
+- If `cwd` no longer exists, Play and Copy are disabled with a tooltip
+
+**Search**
+
+- Searches name, description, tags, notes, first prompt and folder
+- Ranking: name and tags weigh most, then description, then the rest
+- Status and tag filters combine with the search text
+- Covers all sessions, including Done ones hidden by the setting
+
+**Ordering**
+
+- Default: pinned first, then manual order
+- New sessions land at the top of "All sessions" until moved
+
+## Future-proofing
+
+Two later features get a hook in the MVP so they don't need a rewrite.
+
+**Task sources (Obsidian, Jira)**
+
+- A `TaskSource` interface: `listTasks()`, `getTask(id)`, `openTask(id)`
+- Adapters later: Obsidian (markdown checkboxes in a vault folder) and Jira (REST API)
+- Sessions link to tasks through the reserved `links` field, e.g. `{ source: "jira", id: "ABC-123" }`
+- MVP ships the interface and the field, no adapters and no UI
+
+**Live status (working / waiting / done)**
+
+- Running comes for free: the app owns the terminal processes. Waiting and done need Claude Code hooks (e.g. on stop or notification) writing a small status file per session
+- The app already watches files, so this becomes one extra watcher plus a badge in the list
+
+**Architecture**
+
+```mermaid
+flowchart LR
+  H[Claude Code history<br/>read-only] --> R[History reader]
+  M[sessions.json<br/>read-write] --> S[Session store]
+  R --> S
+  S --> UI[React UI]
+  UI --> P[Terminal tabs<br/>xterm.js + node-pty]
+  T[TaskSource adapters<br/>later] -.-> S
+  K[Status hooks<br/>later] -.-> S
+```
+
+Dashed lines are not in the MVP.
+
+## Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Name | Moderateset |
+| Notes storage | `sessions.json` for the MVP; Obsidian export is a later option |
+| Where sessions run | In terminal tabs inside the app |
+| External terminal | Via Copy only; no launching of Terminal windows |
+| Status values | In Progress / Parked / Done |
+| List layout | One flat list, organised with tags |
