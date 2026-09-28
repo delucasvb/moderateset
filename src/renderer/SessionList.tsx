@@ -1,3 +1,5 @@
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { ago, cannotResume, folderName, statusColor, title, tildify } from './format'
@@ -20,44 +22,35 @@ interface Props {
   onPlay: (id: string) => void
   onCopy: (id: string) => void
   onPin: (id: string) => void
+  /** New top-to-bottom order of one group. */
+  onReorder: (ids: string[]) => void
   toast?: string
 }
 
 export function SessionList(p: Props) {
   const pinned = p.sessions.filter((s) => s.pinned)
   const rest = p.sessions.filter((s) => !s.pinned)
+  // ponytail: reorder only the full list; dropping into a filtered subset has no clear meaning.
+  const canDrag = !p.query.trim() && p.filter === 'All'
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
 
-  const row = (s: Session) => {
-    const running = p.isRunning(s.id)
-    const blocked = cannotResume(s)
-    const copyTitle = blocked ?? (running ? 'Already running in a tab' : 'Copy resume command')
-    return (
-      <div key={s.id} className={'row' + (s.id === p.selectedId ? ' selected' : '')}>
-        <span className="handle" title="Drag to reorder" aria-hidden="true">
-          <HandleIcon />
-        </span>
-        <button type="button" className="row-main" onClick={() => p.onSelect(s.id)}>
-          <span className="row-name">{title(s)}</span>
-          <span className="row-meta">
-            <span className="dot" style={{ background: statusColor[s.status] }} />
-            <span>
-              {s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${ago(s.lastActiveAt)}`}
-            </span>
-            {running && <span className="running">· running</span>}
-          </span>
-        </button>
-        <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
-          <PinIcon on={s.pinned} />
-        </button>
-        <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!blocked} aria-label={copyTitle} title={copyTitle}>
-          <CopyIcon />
-        </button>
-        <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked} aria-label="Resume session" title={blocked ?? 'Resume'}>
-          <PlayIcon />
-        </button>
-      </div>
-    )
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return
+    const group = [pinned, rest].map((g) => g.map((s) => s.id)).find((ids) => ids.includes(String(active.id)))
+    if (!group?.includes(String(over.id))) return // no dragging between pinned and the rest
+    p.onReorder(arrayMove(group, group.indexOf(String(active.id)), group.indexOf(String(over.id))))
   }
+
+  const rows = (list: Session[]) => (
+    <SortableContext items={list.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+      {list.map((s) => (
+        <Row key={s.id} s={s} p={p} canDrag={canDrag} />
+      ))}
+    </SortableContext>
+  )
 
   return (
     <aside className="sidebar">
@@ -78,10 +71,12 @@ export function SessionList(p: Props) {
       </div>
 
       <div className="list">
-        {pinned.length > 0 && <div className="section">PINNED</div>}
-        {pinned.map(row)}
-        <div className="section">ALL SESSIONS</div>
-        {rest.map(row)}
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          {pinned.length > 0 && <div className="section">PINNED</div>}
+          {rows(pinned)}
+          <div className="section">ALL SESSIONS</div>
+          {rows(rest)}
+        </DndContext>
         {p.sessions.length === 0 && (
           <div className="empty">{p.total === 0 ? `No sessions found in ${tildify(p.historyDir)}` : 'No sessions match your search.'}</div>
         )}
@@ -94,5 +89,50 @@ export function SessionList(p: Props) {
         </div>
       )}
     </aside>
+  )
+}
+
+function Row({ s, p, canDrag }: { s: Session; p: Props; canDrag: boolean }) {
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: s.id, disabled: !canDrag })
+  const running = p.isRunning(s.id)
+  const blocked = cannotResume(s)
+  const copyTitle = blocked ?? (running ? 'Already running in a tab' : 'Copy resume command')
+  return (
+    <div
+      ref={setNodeRef}
+      className={'row' + (s.id === p.selectedId ? ' selected' : '') + (isDragging ? ' dragging' : '')}
+      // Vertical only: the x offset is dropped on purpose.
+      style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
+    >
+      <button
+        type="button"
+        ref={setActivatorNodeRef}
+        className="handle"
+        disabled={!canDrag}
+        title={canDrag ? 'Drag to reorder' : 'Clear search and filter to reorder'}
+        {...attributes}
+        {...listeners}
+        aria-label="Drag to reorder"
+      >
+        <HandleIcon />
+      </button>
+      <button type="button" className="row-main" onClick={() => p.onSelect(s.id)}>
+        <span className="row-name">{title(s)}</span>
+        <span className="row-meta">
+          <span className="dot" style={{ background: statusColor[s.status] }} />
+          <span>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${ago(s.lastActiveAt)}`}</span>
+          {running && <span className="running">· running</span>}
+        </span>
+      </button>
+      <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
+        <PinIcon on={s.pinned} />
+      </button>
+      <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!blocked} aria-label={copyTitle} title={copyTitle}>
+        <CopyIcon />
+      </button>
+      <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked} aria-label="Resume session" title={blocked ?? 'Resume'}>
+        <PlayIcon />
+      </button>
+    </div>
   )
 }

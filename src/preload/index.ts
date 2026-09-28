@@ -13,6 +13,7 @@ const api: Api = {
     return () => void ipcRenderer.off('sessions:changed', h)
   },
   updateMeta: (id, patch) => ipcRenderer.invoke('meta:update', id, patch),
+  reorder: (ids) => ipcRenderer.invoke('sessions:reorder', ids),
 }
 
 contextBridge.exposeInMainWorld('api', api)

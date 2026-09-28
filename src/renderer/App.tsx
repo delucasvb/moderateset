@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Meta, Session } from '../shared/types'
+import { sortSessions } from '../shared/order'
 import { resumeCommand } from '../shared/resume'
 import { Details } from './Details'
 import { api, cannotResume, title } from './format'
 import { CloseIcon } from './icons'
+import { buildSearch } from './search'
 import { SessionList, type Filter } from './SessionList'
 
 export function App() {
@@ -25,19 +27,22 @@ export function App() {
 
   const find = (id?: string) => sessions.find((s) => s.id === id)
   const isRunning = (id: string) => tabs.includes(id)
-  // Optimistic: update locally, persist in main. Main only pushes on history changes.
+  // Optimistic: update and re-sort locally, persist in main. Main only pushes on history changes.
   const patch = (id: string, p: Partial<Meta>) => {
-    setSessions((all) => all.map((s) => (s.id === id ? { ...s, ...p } : s)))
+    setSessions((all) => sortSessions(all.map((s) => (s.id === id ? { ...s, ...p } : s))))
     void api.updateMeta(id, p)
   }
+  const reorder = (ids: string[]) => {
+    const order = new Map(ids.map((id, i) => [id, i]))
+    setSessions((all) => sortSessions(all.map((s) => (order.has(s.id) ? { ...s, order: order.get(s.id) } : s))))
+    void api.reorder(ids)
+  }
 
-  // ponytail: substring match like the prototype; MiniSearch replaces it in milestone 3.
-  const q = query.trim().toLowerCase()
-  const visible = sessions.filter(
-    (s) =>
-      (filter === 'All' || s.status === filter) &&
-      (!q || [s.name, s.aiTitle, s.description, s.notes, s.firstPrompt, s.cwd].join(' ').toLowerCase().includes(q)),
-  )
+  // Search ranks by relevance; without a query the list keeps its manual order.
+  const search = useMemo(() => buildSearch(sessions, api.home), [sessions])
+  const q = query.trim()
+  const byId = new Map(sessions.map((s) => [s.id, s]))
+  const visible = (q ? search(q).map((id) => byId.get(id)!) : sessions).filter((s) => filter === 'All' || s.status === filter)
 
   const play = (id: string) => {
     const s = find(id)
@@ -86,6 +91,7 @@ export function App() {
         onPlay={play}
         onCopy={copy}
         onPin={(id) => patch(id, { pinned: !find(id)?.pinned })}
+        onReorder={reorder}
         toast={toast}
       />
 

@@ -38,7 +38,19 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(async () => {
-  await setupIpc(HISTORY_DIR, join(app.getPath('userData'), 'sessions.json'), () => win?.webContents)
+  const ipc = await setupIpc(HISTORY_DIR, join(app.getPath('userData'), 'sessions.json'), () => win?.webContents)
   createWindow()
+
+  // Hold the quit until the last debounced edit is on disk.
+  let flushed = false
+  app.on('will-quit', (e) => {
+    if (flushed) return
+    e.preventDefault()
+    ipc.stopWatching()
+    void ipc.flush().finally(() => {
+      flushed = true
+      app.quit()
+    })
+  })
 })
 app.on('window-all-closed', () => app.quit())

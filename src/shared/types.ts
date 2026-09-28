@@ -50,5 +50,8 @@ export interface Api {
   listSessions(): Promise<Session[]>
   /** Called with the full list whenever history changes. Returns an unsubscribe function. */
   onSessions(cb: (sessions: Session[]) => void): () => void
+  /** Merged into the store at once, written to disk shortly after. */
   updateMeta(id: string, patch: Partial<Meta>): Promise<void>
+  /** New order of one group (pinned or not), top to bottom. */
+  reorder(ids: string[]): Promise<void>
 }

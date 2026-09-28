@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { HistoryInfo, Meta, Session } from '../shared/types'
 import { STATUSES } from '../shared/types'
+import { sortSessions } from '../shared/order'
 
 export type MetaMap = Record<string, Partial<Meta>>
 
@@ -47,21 +48,11 @@ export function cleanPatch(p: unknown): Partial<Meta> {
   return out
 }
 
-/**
- * One list, sorted: pinned first; inside each group, sessions never reordered
- * (no `order`) on top, newest first, then the rest by `order`.
- */
+/** Merge history with user metadata; sorted, see sortSessions. */
 export function merge(history: HistoryInfo[], meta: MetaMap, exists: (path: string) => boolean): Session[] {
   const out: Session[] = history.map((h) => ({ ...DEFAULT_META, ...meta[h.id], ...h, historyMissing: false, cwdExists: exists(h.cwd) }))
   const known = new Set(history.map((h) => h.id))
   for (const [id, m] of Object.entries(meta))
     if (!known.has(id)) out.push({ ...DEFAULT_META, ...m, id, historyMissing: true, cwdExists: false })
-
-  const rank = (s: Session) => (s.order === undefined ? -Infinity : s.order)
-  return out.sort(
-    (a, b) =>
-      Number(b.pinned) - Number(a.pinned) ||
-      rank(a) - rank(b) ||
-      (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
-  )
+  return sortSessions(out)
 }
