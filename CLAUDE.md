@@ -15,7 +15,7 @@ Ask before adding any dependency not in this list.
 - All parsing of Claude Code's session files lives in one module (`src/main/history/`). Nothing else touches the `.jsonl` format.
 - Our own data lives only in `sessions.json` and `settings.json` (see SPEC.md → Data). Write atomically (temp file + rename).
 - Electron security defaults: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` for the renderer. The renderer talks to main only through a typed preload API.
-- Copy is disabled for sessions that are open in a tab; only one live process per session.
+- Copy is disabled for sessions that are open in a tab; only one live Claude Code process per session (plain shells next to it are fine).
 - Keep it small. No state-management library, no database, no backend. Prefer the simplest thing that meets SPEC.md.
 
 ## Conventions

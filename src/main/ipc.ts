@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { scanHistory, watchHistory, type HistoryCache } from './history'
-import { closePty, isRunning, openPty, resizePty, writePty } from './pty'
+import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
 import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap } from './store'
 import { resumeCommand } from '../shared/resume'
 import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
@@ -111,6 +111,7 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
     Menu.buildFromTemplate([
       { label: running ? 'Go to Tab' : 'Resume', enabled: canResume, click: act('resume'), ...hint('Enter') },
       { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
+      { label: 'Open Shell', enabled: canResume, click: act('shell'), ...hint('Cmd+T') },
       { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },
       { type: 'separator' },
       { type: 'header', label: 'Status' },
@@ -135,10 +136,13 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
   }
   const num = (n: unknown) => (typeof n === 'number' && isFinite(n) ? n : 0)
 
-  ipcMain.handle('pty:open', (_e, id: unknown, cols: unknown, rows: unknown) => {
-    const h = resumable(id)
+  // A terminal id is a session id (Claude) or `<session id>:shell:<n>`. The session must be known.
+  ipcMain.handle('pty:open', (_e, termId: unknown, cols: unknown, rows: unknown) => {
+    if (typeof termId !== 'string') return false
+    const shell = SHELL_TERM.exec(termId)
+    const h = resumable(shell ? shell[1] : termId)
     if (!h) return false
-    openPty(h.id, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
+    openPty(termId, h.id, shell ? 'shell' : 'claude', h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
       data: (sid, data) => send('pty:data', sid, data),
       exit: (sid, code) => send('pty:exit', sid, code),
     })

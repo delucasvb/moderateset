@@ -12,21 +12,34 @@ api.pty.onData((id, data) => terms.get(id)?.term.write(data))
 /** Print a dim status line, e.g. when Claude Code exits. */
 export const writeNote = (id: string, text: string) => terms.get(id)?.term.write(`\r\n\x1b[2m${text}\x1b[0m\r\n`)
 
+/** Give a terminal keyboard focus (after it becomes visible). */
+export const focusTerm = (id: string) => requestAnimationFrame(() => terms.get(id)?.term.focus())
+
 /** Resume again in an existing tab after the process ended. */
 export function restart(id: string) {
   const t = terms.get(id)
   if (t) void api.pty.open(id, t.term.cols, t.term.rows)
 }
 
-/** One terminal per tab. Stays mounted while hidden so scrollback survives tab switches. */
-export function TerminalView({ id, active, font, fontSize }: { id: string; active: boolean; font: string; fontSize: number }) {
+interface Props {
+  /** Terminal id: a session id (Claude Code) or `<session id>:shell:<n>`. */
+  id: string
+  active: boolean
+  font: string
+  fontSize: number
+  /** Claude Code key mappings (Shift+Enter inserts a newline). Off for plain shells. */
+  claude: boolean
+}
+
+/** One terminal. Stays mounted while hidden so scrollback survives switching. Focuses itself when it starts. */
+export function TerminalView({ id, active, font, fontSize, claude }: Props) {
   const ref = useRef<HTMLDivElement>(null)
-  // Font at creation time; later changes go through the effect below.
-  const initialFont = useRef({ font, fontSize })
+  // Options at creation time; font changes later go through the effect below.
+  const initial = useRef({ font, fontSize, claude })
 
   useEffect(() => {
     const el = ref.current!
-    const { font, fontSize } = initialFont.current
+    const { font, fontSize, claude } = initial.current
     const term = new XTerm({
       fontFamily: font,
       fontSize,
@@ -39,7 +52,7 @@ export function TerminalView({ id, active, font, fontSize }: { id: string; activ
     term.loadAddon(fit)
     // Shift+Enter inserts a newline in Claude Code instead of sending the prompt (same as its /terminal-setup).
     term.attachCustomKeyEventHandler((e) => {
-      if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (claude && e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (e.type === 'keydown') api.pty.write(id, '\x1b\r')
         return false
       }
@@ -80,14 +93,11 @@ export function TerminalView({ id, active, font, fontSize }: { id: string; activ
 
   useEffect(() => {
     const t = terms.get(id)
-    if (active && t) {
-      t.fit.fit()
-      t.term.focus()
-    }
+    if (active && t) t.fit.fit() // focus is the caller's choice: see focusTerm
   }, [active, id])
 
   return (
-    <div className="term-pane" hidden={!active}>
+    <div className="term-pane" data-term-id={id} hidden={!active}>
       <div ref={ref} className="terminal-screen" />
     </div>
   )

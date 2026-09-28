@@ -2,11 +2,16 @@ import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOption
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { defaultSettings, setupIpc } from './ipc'
-import { closeAll, runningCount } from './pty'
+import { basename } from 'node:path'
+import { closeAll, runningCounts } from './pty'
 
 import type { Command } from '../shared/types'
 
 let win: BrowserWindow | undefined
+/** Set once IPC is up: stop processes, save edits, exit. Safe to call twice. */
+let shutdown = () => app.exit(0)
+
+const plural = (n: number, word: string) => (n === 0 ? '' : n === 1 ? `1 ${word}` : `${n} ${word}s`)
 
 const send = (cmd: Command) => () => win?.webContents.send('command', cmd)
 
@@ -35,9 +40,14 @@ function buildMenu() {
         { label: 'Copy Resume Command', accelerator: 'Cmd+Shift+C', click: send('copy') },
         { label: 'Pin / Unpin', accelerator: 'Cmd+P', click: send('pin') },
         { type: 'separator' },
-        { label: 'Close Tab', accelerator: 'Cmd+W', click: send('closeTab') },
+        { label: 'Close Tab or Shell', accelerator: 'Cmd+W', click: send('closeTab') },
         { label: 'Next Tab', accelerator: 'Cmd+Shift+]', click: send('nextTab') },
         { label: 'Previous Tab', accelerator: 'Cmd+Shift+[', click: send('prevTab') },
+        { type: 'separator' },
+        { label: 'New Shell', accelerator: 'Cmd+T', click: send('newShell') },
+        { label: 'Toggle Shell Panel', accelerator: 'Ctrl+`', click: send('toggleShells') },
+        { label: 'Next Shell', accelerator: 'Cmd+Alt+]', click: send('nextShell') },
+        { label: 'Previous Shell', accelerator: 'Cmd+Alt+[', click: send('prevShell') },
       ],
     },
     {
@@ -69,7 +79,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--home=${homedir()}`],
+      additionalArguments: [`--home=${homedir()}`, `--shell=${basename(process.env.SHELL || 'zsh')}`],
     },
   })
   win.once('ready-to-show', () => win?.show())
@@ -79,21 +89,21 @@ function createWindow(): void {
   // Preventing the close also cancels a pending quit.
   let confirmed = false
   win.on('close', (e) => {
-    const n = runningCount()
-    if (confirmed || n === 0) return
+    const { sessions, shells } = runningCounts()
+    if (confirmed || sessions + shells === 0) return
     e.preventDefault()
     const answer = dialog.showMessageBoxSync(win!, {
       type: 'warning',
       buttons: ['Quit', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
-      message: n === 1 ? '1 session is running' : `${n} sessions are running`,
-      detail: 'Quitting stops them. You can resume them later.',
+      message: `${[plural(sessions, 'session'), plural(shells, 'shell')].filter(Boolean).join(' and ')} ${sessions + shells === 1 ? 'is' : 'are'} running`,
+      detail: 'Quitting stops them. You can resume sessions later.',
     })
     if (answer !== 0) return
     confirmed = true
-    closeAll()
-    app.quit()
+    // Not app.quit(): when this close was part of a quit, Electron ignores a new quit request.
+    shutdown()
   })
   // Links open in the default browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -113,12 +123,18 @@ void app.whenReady().then(async () => {
   createWindow()
 
   // Hold the quit until the last debounced edit is on disk, then exit.
-  // app.exit, not app.quit: after will-quit was prevented, Electron ignores a second app.quit().
+  // Every quit ends here. app.exit, not app.quit: Electron ignores a second quit request.
+  let exiting: Promise<void> | undefined
+  shutdown = () => {
+    exiting ??= (async () => {
+      ipc.stopWatching()
+      await closeAll()
+      await ipc.flush()
+    })().finally(() => app.exit(0))
+  }
   app.on('will-quit', (e) => {
     e.preventDefault()
-    ipc.stopWatching()
-    closeAll()
-    void ipc.flush().finally(() => app.exit(0))
+    shutdown()
   })
 })
 app.on('window-all-closed', () => app.quit())

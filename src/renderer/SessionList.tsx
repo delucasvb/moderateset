@@ -1,10 +1,13 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
 import { CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
+import { loadSize, saveSize, startResize } from './resize'
+
+const DONE_HEIGHT = 'doneHeight'
 
 export type Filter = 'All' | Status
 
@@ -21,6 +24,7 @@ interface Props {
   onFilter: (f: Filter) => void
   selectedId?: string
   isRunning: (id: string) => boolean
+  shellCount: (id: string) => number
   onSelect: (id: string) => void
   onPlay: (id: string) => void
   onCopy: (id: string) => void
@@ -36,7 +40,7 @@ export function SessionList({ searchRef, ...p }: Props) {
   const pinned = p.sessions.filter((s) => s.pinned && s.status !== 'Done')
   const rest = p.sessions.filter((s) => !s.pinned && s.status !== 'Done')
   const asideRef = useRef<HTMLElement>(null)
-  const [doneHeight, setDoneHeight] = useState(loadDoneHeight)
+  const [doneHeight, setDoneHeight] = useState(() => loadSize(DONE_HEIGHT))
   // ponytail: reorder only the full list; dropping into a filtered subset has no clear meaning.
   const canDrag = !p.query.trim() && p.filter === 'All'
   const sensors = useSensors(
@@ -111,8 +115,8 @@ export function SessionList({ searchRef, ...p }: Props) {
               role="separator"
               aria-orientation="horizontal"
               title="Drag to resize. Double-click to reset."
-              onPointerDown={(e) => startResize(e, asideRef.current, setDoneHeight)}
-              onDoubleClick={() => setDoneHeight(saveDoneHeight(undefined))}
+              onPointerDown={(e) => startResize(e, asideRef.current, DONE_HEIGHT, setDoneHeight)}
+              onDoubleClick={() => setDoneHeight(saveSize(DONE_HEIGHT, undefined))}
             />
             <div className="done-section" style={doneHeight ? { height: doneHeight, maxHeight: 'calc(100% - 220px)' } : undefined}>
               <div className="section">DONE · {done.length}</div>
@@ -168,6 +172,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
           <span className="dot" style={{ background: statusColor[s.status] }} />
           <span onMouseEnter={tooltipIfTruncated}>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${ago(s.lastActiveAt)}`}</span>
           {running && <span className="running">· running</span>}
+          {p.shellCount(s.id) > 0 && <span className="running">· {p.shellCount(s.id) === 1 ? '1 shell' : `${p.shellCount(s.id)} shells`}</span>}
         </span>
       </button>
       <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
@@ -181,41 +186,4 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
       </button>
     </div>
   )
-}
-
-// Height of the Done section, remembered per machine. Undefined means "fit content, max 40%".
-const DONE_HEIGHT_KEY = 'doneHeight'
-function loadDoneHeight(): number | undefined {
-  try {
-    const v = Number(localStorage.getItem(DONE_HEIGHT_KEY))
-    return v > 0 ? v : undefined
-  } catch {
-    return undefined
-  }
-}
-function saveDoneHeight(h: number | undefined): number | undefined {
-  try {
-    if (h) localStorage.setItem(DONE_HEIGHT_KEY, String(Math.round(h)))
-    else localStorage.removeItem(DONE_HEIGHT_KEY)
-  } catch {
-    // storage unavailable: the height just isn't remembered
-  }
-  return h
-}
-
-/** Drag the divider: the Done section's height follows the pointer, saved on release. */
-function startResize(e: ReactPointerEvent<HTMLDivElement>, aside: HTMLElement | null, set: (h: number | undefined) => void) {
-  if (!aside || e.button !== 0) return
-  const el = e.currentTarget
-  el.setPointerCapture(e.pointerId)
-  const bottom = aside.getBoundingClientRect().bottom
-  let h: number | undefined
-  const move = (ev: PointerEvent) => set((h = Math.max(80, bottom - ev.clientY)))
-  const up = () => {
-    el.removeEventListener('pointermove', move)
-    el.removeEventListener('pointerup', up)
-    if (h) saveDoneHeight(h)
-  }
-  el.addEventListener('pointermove', move)
-  el.addEventListener('pointerup', up)
 }

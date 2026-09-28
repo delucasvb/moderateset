@@ -53,14 +53,18 @@ export interface Settings {
 }
 
 /** Row actions picked in the right-click menu, carried out by the renderer. */
-export type SessionAction = 'resume' | 'copy' | 'pin'
+export type SessionAction = 'resume' | 'copy' | 'pin' | 'shell'
 
 /** Menu and shortcut commands sent from main. */
-export type Command = 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'search' | 'settings'
+export type Command =
+  | 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'search' | 'settings'
+  | 'newShell' | 'toggleShells' | 'nextShell' | 'prevShell'
 
 /** Exposed by the preload script as `window.api`. */
 export interface Api {
   home: string
+  /** Name of the user's shell, e.g. "zsh". */
+  shellName: string
   listSessions(): Promise<Session[]>
   /** Called with the full list whenever history changes. Returns an unsubscribe function. */
   onSessions(cb: (sessions: Session[]) => void): () => void
@@ -82,8 +86,11 @@ export interface Api {
   showSessionMenu(id: string): void
   onSessionAction(cb: (action: SessionAction, id: string) => void): () => void
   pty: {
-    /** Start the session in a terminal; no-op if it runs already. False if it cannot be resumed. */
-    open(id: string, cols: number, rows: number): Promise<boolean>
+    /**
+     * Start a terminal; no-op if it runs already. False if the session cannot be resumed.
+     * `termId` is a session id (Claude Code) or `<session id>:shell:<n>` (a shell in its folder).
+     */
+    open(termId: string, cols: number, rows: number): Promise<boolean>
     write(id: string, data: string): void
     resize(id: string, cols: number, rows: number): void
     /** Ends the process. */

@@ -5,17 +5,30 @@ import { Details } from './Details'
 import { api, cannotResume, title } from './format'
 import { CloseIcon } from './icons'
 import { buildSearch } from './search'
-import { restart, TerminalView, writeNote } from './Terminal'
+import { focusTerm, restart, writeNote } from './Terminal'
 import { SessionList, type Filter } from './SessionList'
 import { SettingsDialog } from './SettingsDialog'
+import { NotOpen, Workspace, type Space } from './Workspace'
+
+const isShell = (termId: string) => termId.includes(':shell:')
+
+/** Spaces without one shell; the active shell moves to the last one left. */
+function withoutShell(all: Record<string, Space>, sessionId: string, termId: string): Record<string, Space> {
+  const sp = all[sessionId]
+  if (!sp) return all
+  const shells = sp.shells.filter((t) => t !== termId)
+  return { ...all, [sessionId]: { ...sp, shells, activeShell: sp.activeShell === termId ? shells.at(-1) : sp.activeShell } }
+}
 
 export function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('All')
   const [selectedId, setSelectedId] = useState<string>()
+  // One tab per session with open terminals (Claude Code and/or shells), in tab order.
   const [tabs, setTabs] = useState<string[]>([])
-  // Tabs whose process ended by itself. They stay open, but no longer count as running.
+  const [spaces, setSpaces] = useState<Record<string, Space>>({})
+  // Sessions whose Claude Code process ended by itself. The tab stays, but no longer counts as running.
   const [exited, setExited] = useState<Set<string>>(new Set())
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [toast, setToast] = useState<string>()
@@ -23,6 +36,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const shellCounter = useRef(0)
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   useEffect(() => {
@@ -31,11 +45,21 @@ export function App() {
     return api.onSessions(setSessions)
   }, [])
   const changeSettings = (p: Partial<Settings>) => void api.setSettings(p).then(setSettings)
+
+  const updateSpace = (id: string, f: (s: Space) => Space) =>
+    setSpaces((all) => ({ ...all, [id]: f(all[id] ?? { claude: false, shells: [], panelOpen: true }) }))
+
   useEffect(
     () =>
-      api.pty.onExit((id, code) => {
-        writeNote(id, `Claude Code exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
-        setExited((x) => new Set(x).add(id))
+      api.pty.onExit((termId, code) => {
+        // A shell that exits (e.g. `exit`) closes its sub-tab. Claude Code keeps its tab with a note.
+        if (isShell(termId)) {
+          const sessionId = termId.slice(0, termId.indexOf(':shell:'))
+          setSpaces((all) => withoutShell(all, sessionId, termId))
+          return focusTerm(sessionId)
+        }
+        writeNote(termId, `Claude Code exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
+        setExited((x) => new Set(x).add(termId))
       }),
     [],
   )
@@ -47,7 +71,8 @@ export function App() {
     })
 
   const find = (id?: string) => sessions.find((s) => s.id === id)
-  const isRunning = (id: string) => tabs.includes(id) && !exited.has(id)
+  const isRunning = (id: string) => !!spaces[id]?.claude && !exited.has(id)
+  const shellCount = (id: string) => spaces[id]?.shells.length ?? 0
   // Optimistic: update and re-sort locally, persist in main. Main only pushes on history changes.
   const patch = (id: string, p: Partial<Meta>) => {
     setSessions((all) => sortSessions(all.map((s) => (s.id === id ? { ...s, ...p } : s))))
@@ -69,15 +94,37 @@ export function App() {
     (s) => (filter === 'All' || s.status === filter) && !(hideDone && s.status === 'Done'),
   )
 
+  const openTab = (id: string) => setTabs((t) => (t.includes(id) ? t : [...t, id]))
+
   const play = (id: string) => {
     const s = find(id)
     if (!s || cannotResume(s)) return
-    if (!tabs.includes(id)) setTabs([...tabs, id]) // the new TerminalView starts the process
+    openTab(id)
+    if (!spaces[id]?.claude) updateSpace(id, (sp) => ({ ...sp, claude: true })) // the new TerminalView starts it
     else if (exited.has(id)) {
       clearExited(id)
       restart(id)
     }
     setSelectedId(id)
+    focusTerm(id)
+  }
+  /** New shell in the session's folder. It focuses itself when it starts. */
+  const newShell = (id: string) => {
+    const s = find(id)
+    if (!s || cannotResume(s)) return
+    const termId = `${id}:shell:${++shellCounter.current}`
+    openTab(id)
+    updateSpace(id, (sp) => ({ ...sp, shells: [...sp.shells, termId], activeShell: termId, panelOpen: true }))
+    setSelectedId(id)
+  }
+  const selectShell = (id: string, termId: string) => {
+    updateSpace(id, (sp) => ({ ...sp, activeShell: termId, panelOpen: true }))
+    focusTerm(termId)
+  }
+  const closeShell = (id: string, termId: string) => {
+    api.pty.close(termId)
+    setSpaces((all) => withoutShell(all, id, termId))
+    focusTerm(id)
   }
   const copy = (id: string) => {
     const s = find(id)
@@ -89,9 +136,16 @@ export function App() {
       toastTimer.current = setTimeout(() => setToast(undefined), 2200)
     })
   }
+  /** Close a session's tab: ends Claude Code and all its shells. */
   const close = (id: string) => {
     api.pty.close(id)
+    spaces[id]?.shells.forEach((t) => api.pty.close(t))
     clearExited(id)
+    setSpaces((all) => {
+      const next = { ...all }
+      delete next[id]
+      return next
+    })
     const rest = tabs.filter((t) => t !== id)
     setTabs(rest)
     if (selectedId === id && rest.length) setSelectedId(rest.at(-1))
@@ -100,17 +154,47 @@ export function App() {
   const selected = find(selectedId)
   // The selection drives all three panes: its tab (if open) is the active one.
   const activeTab = selectedId && tabs.includes(selectedId) ? selectedId : undefined
-  const blocked = selected && cannotResume(selected)
+  const activeSpace = activeTab ? spaces[activeTab] : undefined
+  // Switching sessions puts the keyboard in its Claude Code terminal (or its shell when Claude isn't open).
+  useEffect(() => {
+    if (!activeTab) return
+    const sp = spaces[activeTab]
+    const target = sp?.claude ? activeTab : sp?.activeShell
+    if (target) focusTerm(target)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on switching tabs
+  }, [activeTab])
 
+  const cycleShell = (step: number) => {
+    const sp = activeSpace
+    if (!activeTab || !sp?.shells.length) return
+    const i = sp.activeShell ? sp.shells.indexOf(sp.activeShell) : -1
+    selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
+  }
   const commands: Record<Command, () => void> = {
     copy: () => selected && copy(selected.id),
     pin: () => selected && patch(selected.id, { pinned: !selected.pinned }),
-    closeTab: () => activeTab && close(activeTab),
+    // Close what has focus: a shell closes alone; anywhere else the whole session tab closes.
+    closeTab: () => {
+      const termId = (document.activeElement?.closest('[data-term-id]') as HTMLElement | null)?.dataset.termId
+      if (activeTab && termId && isShell(termId)) closeShell(activeTab, termId)
+      else if (activeTab) close(activeTab)
+    },
     nextTab: () => cycleTab(1),
     prevTab: () => cycleTab(-1),
     toggleDetails: () => setDetailsOpen((o) => !o),
     search: () => searchRef.current?.select(),
     settings: () => setSettingsOpen(true),
+    newShell: () => selected && newShell(selected.id),
+    // Like VS Code: with no shells yet, this opens one.
+    toggleShells: () => {
+      if (!selected) return
+      if (!spaces[selected.id]?.shells.length) return newShell(selected.id)
+      const open = !spaces[selected.id].panelOpen
+      updateSpace(selected.id, (sp) => ({ ...sp, panelOpen: open }))
+      focusTerm(open ? spaces[selected.id].activeShell! : selected.id)
+    },
+    nextShell: () => cycleShell(1),
+    prevShell: () => cycleShell(-1),
   }
   const cycleTab = (step: number) => {
     if (!tabs.length) return
@@ -124,6 +208,7 @@ export function App() {
       if (action === 'resume') play(id)
       else if (action === 'copy') copy(id)
       else if (action === 'pin') patch(id, { pinned: !find(id)?.pinned })
+      else if (action === 'shell') newShell(id)
     }),
   )
   // Enter plays the focused row (or the selected one when nothing has focus). Buttons and inputs keep their own Enter.
@@ -154,6 +239,7 @@ export function App() {
         onFilter={setFilter}
         selectedId={selectedId}
         isRunning={isRunning}
+        shellCount={shellCount}
         onSelect={setSelectedId}
         onPlay={play}
         onCopy={copy}
@@ -169,20 +255,21 @@ export function App() {
             if (!s) return null
             return (
               <div key={id} className={'tab' + (id === activeTab ? ' active' : '')}>
-                <button
-                  type="button"
-                  className="tab-title"
-                  onClick={() => setSelectedId(id)}
-                >
+                <button type="button" className="tab-title" onClick={() => setSelectedId(id)}>
                   {title(s)}
                 </button>
-                <button type="button" className="tab-close" onClick={() => close(id)} aria-label="Close tab" title="Close tab (ends the process)">
+                <button type="button" className="tab-close" onClick={() => close(id)} aria-label="Close tab" title="Close tab (ends Claude Code and its shells)">
                   <CloseIcon />
                 </button>
               </div>
             )
           })}
           <div className="spacer" />
+          {selected && !cannotResume(selected) && (
+            <button type="button" className="btn-secondary" onClick={() => newShell(selected.id)} title="Open a shell in this session's folder (⌘T)">
+              New shell
+            </button>
+          )}
           {!detailsOpen && (
             <button type="button" className="btn-secondary" onClick={() => setDetailsOpen(true)}>
               Show details
@@ -190,29 +277,32 @@ export function App() {
           )}
         </div>
 
-        {tabs.map((id) => (
-          settings && <TerminalView key={id} id={id} active={id === activeTab} font={settings.terminalFont} fontSize={settings.terminalFontSize} />
-        ))}
-        {!activeTab && (
-          <div className="no-tabs">
-            {selected ? (
-              <>
-                <strong>{title(selected)}</strong>
-                <div>{blocked ?? 'Not open in a tab. Press Play or Enter to resume it here.'}</div>
-                {!blocked && (
-                  <button type="button" className="btn-primary no-tabs-play" onClick={() => play(selected.id)}>
-                    Resume
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <strong>No session selected</strong>
-                <div>Select a session on the left, or press Play to resume one here.</div>
-              </>
-            )}
-          </div>
-        )}
+        {settings &&
+          tabs.map((id) => {
+            const s = find(id)
+            const sp = spaces[id]
+            if (!s || !sp) return null
+            return (
+              <Workspace
+                key={id}
+                session={s}
+                space={sp}
+                visible={id === activeTab}
+                font={settings.terminalFont}
+                fontSize={settings.terminalFontSize}
+                onPlay={() => play(id)}
+                onNewShell={() => newShell(id)}
+                onSelectShell={(t) => selectShell(id, t)}
+                onCloseShell={(t) => closeShell(id, t)}
+                onTogglePanel={() => {
+                  const open = !sp.panelOpen
+                  updateSpace(id, (x) => ({ ...x, panelOpen: open }))
+                  focusTerm(open && sp.activeShell ? sp.activeShell : id)
+                }}
+              />
+            )
+          })}
+        {!activeTab && <NotOpen session={selected} onPlay={() => selected && play(selected.id)} />}
       </main>
 
       {detailsOpen && (
