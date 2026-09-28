@@ -1,5 +1,6 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import type { RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { ago, cannotResume, folderName, statusColor, title, tildify } from './format'
@@ -12,6 +13,8 @@ interface Props {
   /** Count before search and filter, to tell "no history" from "no match". */
   total: number
   historyDir: string
+  onPickHistory: () => void
+  searchRef: RefObject<HTMLInputElement | null>
   query: string
   onQuery: (q: string) => void
   filter: Filter
@@ -27,7 +30,7 @@ interface Props {
   toast?: string
 }
 
-export function SessionList(p: Props) {
+export function SessionList({ searchRef, ...p }: Props) {
   const pinned = p.sessions.filter((s) => s.pinned)
   const rest = p.sessions.filter((s) => !s.pinned)
   // ponytail: reorder only the full list; dropping into a filtered subset has no clear meaning.
@@ -59,7 +62,7 @@ export function SessionList(p: Props) {
         <label className="search">
           <SearchIcon />
           <span className="sr-only">Search sessions</span>
-          <input type="text" placeholder="Search sessions" value={p.query} onChange={(e) => p.onQuery(e.target.value)} />
+          <input ref={searchRef} type="text" placeholder="Search sessions" value={p.query} onChange={(e) => p.onQuery(e.target.value)} />
         </label>
         <div className="chips">
           {(['All', ...STATUSES] as Filter[]).map((f) => (
@@ -77,9 +80,17 @@ export function SessionList(p: Props) {
           <div className="section">ALL SESSIONS</div>
           {rows(rest)}
         </DndContext>
-        {p.sessions.length === 0 && (
-          <div className="empty">{p.total === 0 ? `No sessions found in ${tildify(p.historyDir)}` : 'No sessions match your search.'}</div>
-        )}
+        {p.sessions.length === 0 &&
+          (p.total === 0 ? (
+            <div className="empty">
+              No sessions found in {tildify(p.historyDir)}
+              <button type="button" className="btn-secondary" style={{ marginTop: 12 }} onClick={p.onPickHistory}>
+                Choose another location…
+              </button>
+            </div>
+          ) : (
+            <div className="empty">No sessions match your search.</div>
+          ))}
       </div>
 
       {p.toast && (
@@ -92,7 +103,7 @@ export function SessionList(p: Props) {
   )
 }
 
-function Row({ s, p, canDrag }: { s: Session; p: Props; canDrag: boolean }) {
+function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDrag: boolean }) {
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: s.id, disabled: !canDrag })
   const running = p.isRunning(s.id)
   const blocked = cannotResume(s)
@@ -116,7 +127,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Props; canDrag: boolean }) {
       >
         <HandleIcon />
       </button>
-      <button type="button" className="row-main" onClick={() => p.onSelect(s.id)}>
+      <button type="button" className="row-main" data-id={s.id} onClick={() => p.onSelect(s.id)}>
         <span className="row-name">{title(s)}</span>
         <span className="row-meta">
           <span className="dot" style={{ background: statusColor[s.status] }} />

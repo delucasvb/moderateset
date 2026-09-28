@@ -43,10 +43,21 @@ export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
   cwdExists: boolean
 }
 
+/** Stored in settings.json in the app's own folder (it says where sessions.json lives). */
+export interface Settings {
+  historyDir: string
+  metaFile: string
+  terminalFont: string
+  terminalFontSize: number
+  hideDone: boolean
+}
+
+/** Menu and shortcut commands sent from main. */
+export type Command = 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'search' | 'settings'
+
 /** Exposed by the preload script as `window.api`. */
 export interface Api {
   home: string
-  historyDir: string
   listSessions(): Promise<Session[]>
   /** Called with the full list whenever history changes. Returns an unsubscribe function. */
   onSessions(cb: (sessions: Session[]) => void): () => void
@@ -56,6 +67,12 @@ export interface Api {
   reorder(ids: string[]): Promise<void>
   /** Puts the resume command on the clipboard and returns it; undefined if refused (e.g. running). */
   copyResume(id: string): Promise<string | undefined>
+  getSettings(): Promise<Settings>
+  /** Applies at once (rescans history, reloads metadata) and returns the stored result. */
+  setSettings(patch: Partial<Settings>): Promise<Settings>
+  /** Native folder picker; undefined when cancelled. */
+  pickFolder(title: string, defaultPath?: string): Promise<string | undefined>
+  onCommand(cb: (cmd: Command) => void): () => void
   pty: {
     /** Start the session in a terminal; no-op if it runs already. False if it cannot be resumed. */
     open(id: string, cols: number, rows: number): Promise<boolean>

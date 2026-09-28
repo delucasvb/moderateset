@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Meta, Session } from '../shared/types'
+import type { Command, Meta, Session, Settings } from '../shared/types'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
 import { api, cannotResume, title } from './format'
@@ -7,6 +7,7 @@ import { CloseIcon } from './icons'
 import { buildSearch } from './search'
 import { restart, TerminalView, writeNote } from './Terminal'
 import { SessionList, type Filter } from './SessionList'
+import { SettingsDialog } from './SettingsDialog'
 
 export function App() {
   const [sessions, setSessions] = useState<Session[]>([])
@@ -19,13 +20,18 @@ export function App() {
   const [activeTab, setActiveTab] = useState<string>()
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [toast, setToast] = useState<string>()
+  const [settings, setSettings] = useState<Settings>()
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   useEffect(() => {
     void api.listSessions().then(setSessions)
+    void api.getSettings().then(setSettings)
     return api.onSessions(setSessions)
   }, [])
+  const changeSettings = (p: Partial<Settings>) => void api.setSettings(p).then(setSettings)
   useEffect(
     () =>
       api.pty.onExit((id, code) => {
@@ -58,7 +64,11 @@ export function App() {
   const search = useMemo(() => buildSearch(sessions, api.home), [sessions])
   const q = query.trim()
   const byId = new Map(sessions.map((s) => [s.id, s]))
-  const visible = (q ? search(q).map((id) => byId.get(id)!) : sessions).filter((s) => filter === 'All' || s.status === filter)
+  // "Hide Done" only applies to the plain list: search and the Done filter still find them.
+  const hideDone = !!settings?.hideDone && !q && filter === 'All'
+  const visible = (q ? search(q).map((id) => byId.get(id)!) : sessions).filter(
+    (s) => (filter === 'All' || s.status === filter) && !(hideDone && s.status === 'Done'),
+  )
 
   const play = (id: string) => {
     const s = find(id)
@@ -68,6 +78,9 @@ export function App() {
       clearExited(id)
       restart(id)
     }
+    activate(id)
+  }
+  const activate = (id: string) => {
     setActiveTab(id)
     setSelectedId(id)
   }
@@ -94,12 +107,45 @@ export function App() {
 
   const selected = find(selectedId)
 
+  const commands: Record<Command, () => void> = {
+    copy: () => selected && copy(selected.id),
+    pin: () => selected && patch(selected.id, { pinned: !selected.pinned }),
+    closeTab: () => activeTab && close(activeTab),
+    nextTab: () => cycleTab(1),
+    prevTab: () => cycleTab(-1),
+    toggleDetails: () => setDetailsOpen((o) => !o),
+    search: () => searchRef.current?.select(),
+    settings: () => setSettingsOpen(true),
+  }
+  const cycleTab = (step: number) => {
+    if (!tabs.length) return
+    const i = activeTab ? tabs.indexOf(activeTab) : -1
+    activate(tabs[(i + step + tabs.length) % tabs.length])
+  }
+  // Re-subscribed each render so handlers see current state.
+  useEffect(() => api.onCommand((c) => commands[c]?.()))
+  // Enter plays the focused row (or the selected one when nothing has focus). Buttons and inputs keep their own Enter.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return
+      const el = document.activeElement as HTMLElement | null
+      const id = el?.classList.contains('row-main') ? el.dataset.id : el === document.body ? selectedId : undefined
+      if (!id) return
+      e.preventDefault()
+      play(id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   return (
     <div className="app">
       <SessionList
         sessions={visible}
         total={sessions.length}
-        historyDir={api.historyDir}
+        historyDir={settings?.historyDir ?? ''}
+        onPickHistory={() => setSettingsOpen(true)}
+        searchRef={searchRef}
         query={query}
         onQuery={setQuery}
         filter={filter}
@@ -127,10 +173,7 @@ export function App() {
                 <button
                   type="button"
                   className="tab-title"
-                  onClick={() => {
-                    setActiveTab(id)
-                    setSelectedId(id)
-                  }}
+                  onClick={() => activate(id)}
                 >
                   {title(s)}
                 </button>
@@ -149,7 +192,7 @@ export function App() {
         </div>
 
         {tabs.map((id) => (
-          <TerminalView key={id} id={id} active={id === activeTab} />
+          settings && <TerminalView key={id} id={id} active={id === activeTab} font={settings.terminalFont} fontSize={settings.terminalFontSize} />
         ))}
         {!activeTab && (
           <div className="no-tabs">
@@ -169,6 +212,7 @@ export function App() {
           onHide={() => setDetailsOpen(false)}
         />
       )}
+      {settingsOpen && settings && <SettingsDialog settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
     </div>
   )
 }

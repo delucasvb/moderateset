@@ -114,3 +114,13 @@ input, textarea, select { font: inherit; }
 .btn-primary:disabled { opacity: 0.35; }
 .actions .btn-secondary { height: 40px; padding: 0 14px; border-radius: 8px; font-size: 14px; }
 .actions .btn-secondary:disabled { opacity: 0.35; }
+
+/* Settings dialog */
+.settings { width: 480px; max-width: calc(100vw - 48px); padding: 0; border: 1px solid var(--border-input); border-radius: 10px; background: var(--bg-details); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / 0.5); }
+.settings::backdrop { background: rgb(0 0 0 / 0.5); }
+.path-row { display: flex; align-items: center; gap: 8px; }
+.path-row .mono { flex-grow: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.path-row .btn-secondary { flex-shrink: 0; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.check input { width: 16px; height: 16px; accent-color: var(--text); }
+.empty .btn-secondary { display: block; }

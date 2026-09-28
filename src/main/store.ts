@@ -1,7 +1,7 @@
 // sessions.json: the user's own metadata, keyed by session id. Only edited fields are stored.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import type { HistoryInfo, Meta, Session } from '../shared/types'
+import { dirname, isAbsolute, resolve, sep } from 'node:path'
+import type { HistoryInfo, Meta, Session, Settings } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { sortSessions } from '../shared/order'
 
@@ -29,12 +29,44 @@ export async function loadMeta(file: string): Promise<MetaMap> {
   return {}
 }
 
-/** Atomic: write a temp file next to the target, then rename over it. */
-export async function saveMeta(file: string, sessions: MetaMap): Promise<void> {
+/** Atomic: write a temp file next to the target, then rename over it. Callers serialise writes per file. */
+export async function writeJsonAtomic(file: string, data: unknown): Promise<void> {
   await mkdir(dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.tmp`
-  await writeFile(tmp, JSON.stringify({ sessions }, null, 2) + '\n')
+  await writeFile(tmp, JSON.stringify(data, null, 2) + '\n')
   await rename(tmp, file)
+}
+
+export const saveMeta = (file: string, sessions: MetaMap) => writeJsonAtomic(file, { sessions })
+
+const inside = (p: string, dir: string) => p === dir || p.startsWith(dir + sep)
+
+/**
+ * Keep known settings with sane values; anything else falls back to `defaults`.
+ * `readOnlyDir` (Claude Code's own folder) may never hold our metadata file.
+ */
+export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: string): Settings {
+  const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
+  const str = (k: 'historyDir' | 'metaFile' | 'terminalFont') => (typeof o[k] === 'string' && o[k].trim() ? o[k].trim() : defaults[k])
+  const path = (k: 'historyDir' | 'metaFile') => (isAbsolute(str(k)) ? resolve(str(k)) : defaults[k])
+  const metaFile = path('metaFile')
+  const size = typeof o.terminalFontSize === 'number' ? Math.round(o.terminalFontSize) : NaN
+  return {
+    historyDir: path('historyDir'),
+    metaFile: metaFile.endsWith('.json') && !inside(metaFile, resolve(readOnlyDir)) ? metaFile : defaults.metaFile,
+    terminalFont: str('terminalFont'),
+    terminalFontSize: size >= 8 && size <= 32 ? size : defaults.terminalFontSize,
+    hideDone: typeof o.hideDone === 'boolean' ? o.hideDone : defaults.hideDone,
+  }
+}
+
+/** Missing or unreadable file → defaults. Settings are easy to redo, so no backup. */
+export async function loadSettings(file: string, defaults: Settings, readOnlyDir: string): Promise<Settings> {
+  try {
+    return cleanSettings(JSON.parse(await readFile(file, 'utf8')), defaults, readOnlyDir)
+  } catch {
+    return defaults
+  }
 }
 
 /** Keep only known fields with the right types. The renderer is not trusted to send clean data. */

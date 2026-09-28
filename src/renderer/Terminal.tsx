@@ -4,7 +4,6 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
 import { api } from './format'
 
-const FONT = '"IBM Plex Mono", Menlo, monospace'
 const terms = new Map<string, { term: XTerm; fit: FitAddon }>()
 
 // One subscription for all tabs; output goes to the matching terminal.
@@ -20,14 +19,17 @@ export function restart(id: string) {
 }
 
 /** One terminal per tab. Stays mounted while hidden so scrollback survives tab switches. */
-export function TerminalView({ id, active }: { id: string; active: boolean }) {
+export function TerminalView({ id, active, font, fontSize }: { id: string; active: boolean; font: string; fontSize: number }) {
   const ref = useRef<HTMLDivElement>(null)
+  // Font at creation time; later changes go through the effect below.
+  const initialFont = useRef({ font, fontSize })
 
   useEffect(() => {
     const el = ref.current!
+    const { font, fontSize } = initialFont.current
     const term = new XTerm({
-      fontFamily: FONT,
-      fontSize: 13,
+      fontFamily: font,
+      fontSize,
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: 10000,
@@ -48,7 +50,7 @@ export function TerminalView({ id, active }: { id: string; active: boolean }) {
 
     let disposed = false
     // Measure cells with the real font, not the fallback.
-    void document.fonts.load(`13px ${FONT}`).finally(() => {
+    void document.fonts.load(`${fontSize}px ${font}`).finally(() => {
       if (disposed) return
       term.open(el)
       fit.fit()
@@ -65,6 +67,16 @@ export function TerminalView({ id, active }: { id: string; active: boolean }) {
       term.dispose()
     }
   }, [id])
+
+  useEffect(() => {
+    const t = terms.get(id)
+    if (!t || (t.term.options.fontFamily === font && t.term.options.fontSize === fontSize)) return
+    void document.fonts.load(`${fontSize}px ${font}`).finally(() => {
+      t.term.options.fontFamily = font
+      t.term.options.fontSize = fontSize
+      if (ref.current?.offsetParent) t.fit.fit()
+    })
+  }, [id, font, fontSize])
 
   useEffect(() => {
     const t = terms.get(id)

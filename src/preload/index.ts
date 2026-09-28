@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { Api, Session } from '../shared/types'
+import type { Api, Command, Session } from '../shared/types'
 
 /** Subscribe to a main → renderer channel; returns an unsubscribe function. */
 function listen<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
@@ -12,12 +12,15 @@ const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`
 
 const api: Api = {
   home: arg('home'),
-  historyDir: arg('history-dir'),
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   onSessions: (cb) => listen<[Session[]]>('sessions:changed', cb),
   updateMeta: (id, patch) => ipcRenderer.invoke('meta:update', id, patch),
   reorder: (ids) => ipcRenderer.invoke('sessions:reorder', ids),
   copyResume: (id) => ipcRenderer.invoke('copy:resume', id),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  pickFolder: (title, defaultPath) => ipcRenderer.invoke('dialog:pickFolder', title, defaultPath),
+  onCommand: (cb) => listen<[Command]>('command', cb),
   pty: {
     open: (id, cols, rows) => ipcRenderer.invoke('pty:open', id, cols, rows),
     write: (id, data) => ipcRenderer.send('pty:write', id, data),

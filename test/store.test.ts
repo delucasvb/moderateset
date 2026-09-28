@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { cleanPatch, loadMeta, merge, saveMeta } from '../src/main/store'
+import { cleanPatch, cleanSettings, loadMeta, merge, saveMeta } from '../src/main/store'
 import type { HistoryInfo } from '../src/shared/types'
 
 let dir: string
@@ -62,4 +62,17 @@ test('merge order: pinned first; unordered (newest first) above ordered', () => 
   const history = [h('old', '2026-01-01'), h('new', '2026-03-01'), h('mid', '2026-02-01'), h('p', '2025-01-01'), h('o1', '2026-05-01'), h('o2', '2026-05-02')]
   const meta = { p: { pinned: true }, o1: { order: 1 }, o2: { order: 0 } }
   expect(merge(history, meta, () => true).map((s) => s.id)).toEqual(['p', 'new', 'mid', 'old', 'o2', 'o1'])
+})
+
+const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false }
+
+test('cleanSettings: keeps valid values, falls back on bad ones', () => {
+  expect(cleanSettings({ historyDir: '/x/', terminalFontSize: 15.4, hideDone: true, junk: 1 }, DEF, '/h/.claude')).toEqual({ ...DEF, historyDir: '/x', terminalFontSize: 15, hideDone: true })
+  expect(cleanSettings({ historyDir: 'relative', metaFile: '/a/notjson.txt', terminalFontSize: 99, terminalFont: '  ' }, DEF, '/h/.claude')).toEqual(DEF)
+})
+
+test('cleanSettings: metadata file may never live in Claude Code\'s folder', () => {
+  expect(cleanSettings({ metaFile: '/h/.claude/sessions.json' }, DEF, '/h/.claude').metaFile).toBe(DEF.metaFile)
+  expect(cleanSettings({ metaFile: '/h/other/../.claude/x/sessions.json' }, DEF, '/h/.claude').metaFile).toBe(DEF.metaFile)
+  expect(cleanSettings({ metaFile: '/h/.claudette/sessions.json' }, DEF, '/h/.claude').metaFile).toBe('/h/.claudette/sessions.json')
 })

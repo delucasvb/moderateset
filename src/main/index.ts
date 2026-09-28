@@ -1,12 +1,59 @@
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { setupIpc } from './ipc'
+import { defaultSettings, setupIpc } from './ipc'
 import { closeAll, runningCount } from './pty'
 
-// ponytail: fixed paths until the settings dialog in milestone 5.
-const HISTORY_DIR = join(homedir(), '.claude', 'projects')
+import type { Command } from '../shared/types'
+
 let win: BrowserWindow | undefined
+
+const send = (cmd: Command) => () => win?.webContents.send('command', cmd)
+
+// Shortcuts live in the menu so they work while the terminal has focus.
+// Enter (Play) is handled in the renderer: as a menu key it would break typing.
+function buildMenu() {
+  const template: MenuItemConstructorOptions[] = [
+    {
+      role: 'appMenu',
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { label: 'Settings…', accelerator: 'Cmd+,', click: send('settings') },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'Session',
+      submenu: [
+        { label: 'Copy Resume Command', accelerator: 'Cmd+Shift+C', click: send('copy') },
+        { label: 'Pin / Unpin', accelerator: 'Cmd+P', click: send('pin') },
+        { type: 'separator' },
+        { label: 'Close Tab', accelerator: 'Cmd+W', click: send('closeTab') },
+        { label: 'Next Tab', accelerator: 'Cmd+Shift+]', click: send('nextTab') },
+        { label: 'Previous Tab', accelerator: 'Cmd+Shift+[', click: send('prevTab') },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Search', accelerator: 'Cmd+F', click: send('search') },
+        { label: 'Toggle Details', accelerator: 'Cmd+I', click: send('toggleDetails') },
+        { type: 'separator' },
+        ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])),
+        { role: 'togglefullscreen' },
+      ],
+    },
+    { role: 'windowMenu' },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -22,13 +69,13 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--home=${homedir()}`, `--history-dir=${HISTORY_DIR}`],
+      additionalArguments: [`--home=${homedir()}`],
     },
   })
   win.once('ready-to-show', () => win?.show())
   win.on('closed', () => (win = undefined))
 
-  // Every way out (Cmd+Q, red button, Cmd+W) closes this window first, so ask here.
+  // Every way out (Cmd+Q, red button, Window › Close) closes this window first, so ask here.
   // Preventing the close also cancels a pending quit.
   let confirmed = false
   win.on('close', (e) => {
@@ -60,7 +107,9 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(async () => {
-  const ipc = await setupIpc(HISTORY_DIR, join(app.getPath('userData'), 'sessions.json'), () => win?.webContents)
+  const userData = app.getPath('userData')
+  const ipc = await setupIpc(join(userData, 'settings.json'), defaultSettings(homedir(), userData), () => win)
+  buildMenu()
   createWindow()
 
   // Hold the quit until the last debounced edit is on disk.

@@ -1,34 +1,88 @@
 import { existsSync } from 'node:fs'
-import { clipboard, ipcMain, type WebContents } from 'electron'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { clipboard, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { scanHistory, watchHistory, type HistoryCache } from './history'
 import { closePty, isRunning, openPty, resizePty, writePty } from './pty'
-import { cleanPatch, loadMeta, merge, saveMeta, type MetaMap } from './store'
+import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap } from './store'
 import { resumeCommand } from '../shared/resume'
-import type { HistoryInfo, Session } from '../shared/types'
+import type { HistoryInfo, Session, Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
 
-/** Owns the merged session list and serves it to the renderer. */
-export async function setupIpc(historyDir: string, metaFile: string, target: () => WebContents | undefined) {
-  const cache: HistoryCache = new Map()
-  let history: HistoryInfo[] = await scanHistory(historyDir, cache)
-  const meta: MetaMap = await loadMeta(metaFile)
+/** Owns settings and the merged session list, and serves them to the renderer. */
+export async function setupIpc(settingsFile: string, defaults: Settings, win: () => BrowserWindow | undefined) {
+  const send = (channel: string, ...args: unknown[]) => win()?.webContents.send(channel, ...args)
+  const claudeDir = join(homedir(), '.claude') // read-only, always
+  let settings = await loadSettings(settingsFile, defaults, claudeDir)
+  let history: HistoryInfo[] = []
+  let meta: MetaMap = {}
+  let cache: HistoryCache = new Map()
+  let stopWatching = () => {}
 
-  // Edits land in `meta` at once; the disk write is debounced and serialised.
+  const list = (): Session[] => merge(history, meta, existsSync)
+  const push = () => send('sessions:changed', list())
+
+  // Metadata edits land in `meta` at once; the disk write is debounced and serialised.
   let timer: ReturnType<typeof setTimeout> | undefined
   let saving = Promise.resolve()
   const save = () => {
     clearTimeout(timer)
     timer = undefined
-    saving = saving.then(() => saveMeta(metaFile, meta)).catch((e) => console.error('saving sessions.json failed', e))
+    const file = settings.metaFile // captured now, so a later location change can't redirect this write
+    saving = saving.then(() => saveMeta(file, meta)).catch((e) => console.error('saving sessions.json failed', e))
     return saving
   }
   const scheduleSave = () => {
     clearTimeout(timer)
     timer = setTimeout(save, SAVE_DELAY_MS)
   }
+  const flush = () => (timer ? save() : saving)
 
-  const list = (): Session[] => merge(history, meta, existsSync)
+  async function switchHistoryDir(dir: string) {
+    stopWatching()
+    cache = new Map()
+    history = await scanHistory(dir, cache)
+    // ponytail: whole-list push on every change; fine for hundreds of sessions.
+    stopWatching = watchHistory(dir, async () => {
+      history = await scanHistory(dir, cache)
+      push()
+    })
+  }
+
+  /** An existing file at the new place wins (e.g. synced from another Mac); otherwise ours moves there. */
+  async function switchMetaFile(file: string, carryOver: boolean) {
+    await flush()
+    if (carryOver && !existsSync(file)) await saveMeta(file, meta)
+    meta = await loadMeta(file)
+  }
+
+  await switchHistoryDir(settings.historyDir)
+  await switchMetaFile(settings.metaFile, false)
+
+  let savingSettings = Promise.resolve()
+  ipcMain.handle('settings:get', () => settings)
+  ipcMain.handle('settings:set', async (_e, patch: unknown) => {
+    const next = cleanSettings({ ...settings, ...(patch && typeof patch === 'object' ? patch : {}) }, defaults, claudeDir)
+    const prev = settings
+    settings = next
+    if (next.metaFile !== prev.metaFile) await switchMetaFile(next.metaFile, true)
+    if (next.historyDir !== prev.historyDir) await switchHistoryDir(next.historyDir)
+    savingSettings = savingSettings.then(() => writeJsonAtomic(settingsFile, next)).catch((e) => console.error('saving settings failed', e))
+    await savingSettings
+    if (next.metaFile !== prev.metaFile || next.historyDir !== prev.historyDir) push()
+    return settings
+  })
+  ipcMain.handle('dialog:pickFolder', async (_e, title: unknown, defaultPath: unknown) => {
+    const w = win()
+    const opts = {
+      title: typeof title === 'string' ? title : 'Choose folder',
+      defaultPath: typeof defaultPath === 'string' ? defaultPath : undefined,
+      properties: ['openDirectory', 'createDirectory', 'showHiddenFiles'] as ('openDirectory' | 'createDirectory' | 'showHiddenFiles')[],
+    }
+    const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+    return r.canceled ? undefined : r.filePaths[0]
+  })
 
   ipcMain.handle('sessions:list', list)
   ipcMain.handle('meta:update', (_e, id: unknown, patch: unknown) => {
@@ -55,8 +109,8 @@ export async function setupIpc(historyDir: string, metaFile: string, target: () 
     const h = resumable(id)
     if (!h) return false
     openPty(h.id, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
-      data: (sid, data) => target()?.send('pty:data', sid, data),
-      exit: (sid, code) => target()?.send('pty:exit', sid, code),
+      data: (sid, data) => send('pty:data', sid, data),
+      exit: (sid, code) => send('pty:exit', sid, code),
     })
     return true
   })
@@ -73,15 +127,17 @@ export async function setupIpc(historyDir: string, metaFile: string, target: () 
     return cmd
   })
 
-  // ponytail: whole-list push on every change; fine for hundreds of sessions.
-  const stopWatching = watchHistory(historyDir, async () => {
-    history = await scanHistory(historyDir, cache)
-    target()?.send('sessions:changed', list())
-  })
-
   return {
     /** Write pending edits now. Call before quitting. */
-    flush: () => (timer ? save() : saving),
-    stopWatching,
+    flush: () => Promise.all([flush(), savingSettings]),
+    stopWatching: () => stopWatching(),
   }
 }
+
+export const defaultSettings = (home: string, userData: string): Settings => ({
+  historyDir: join(home, '.claude', 'projects'),
+  metaFile: join(userData, 'sessions.json'),
+  terminalFont: '"IBM Plex Mono", Menlo, monospace',
+  terminalFontSize: 13,
+  hideDone: false,
+})
