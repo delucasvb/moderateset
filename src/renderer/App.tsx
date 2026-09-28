@@ -119,6 +119,13 @@ export function App() {
   }
   // Re-subscribed each render so handlers see current state.
   useEffect(() => api.onCommand((c) => commands[c]?.()))
+  useEffect(() =>
+    api.onSessionAction((action, id) => {
+      if (action === 'resume') play(id)
+      else if (action === 'copy') copy(id)
+      else if (action === 'pin') patch(id, { pinned: !find(id)?.pinned })
+    }),
+  )
   // Enter plays the focused row (or the selected one when nothing has focus). Buttons and inputs keep their own Enter.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -52,6 +52,9 @@ export interface Settings {
   hideDone: boolean
 }
 
+/** Row actions picked in the right-click menu, carried out by the renderer. */
+export type SessionAction = 'resume' | 'copy' | 'pin'
+
 /** Menu and shortcut commands sent from main. */
 export type Command = 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'search' | 'settings'
 
@@ -73,8 +76,9 @@ export interface Api {
   /** Native folder picker; undefined when cancelled. */
   pickFolder(title: string, defaultPath?: string): Promise<string | undefined>
   onCommand(cb: (cmd: Command) => void): () => void
-  /** Native right-click menu for a session row (change status). Changes arrive via onSessions. */
+  /** Native right-click menu for a session row. Status changes arrive via onSessions, other actions via onSessionAction. */
   showSessionMenu(id: string): void
+  onSessionAction(cb: (action: SessionAction, id: string) => void): () => void
   pty: {
     /** Start the session in a terminal; no-op if it runs already. False if it cannot be resumed. */
     open(id: string, cols: number, rows: number): Promise<boolean>

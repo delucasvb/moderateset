@@ -6,7 +6,7 @@ import { scanHistory, watchHistory, type HistoryCache } from './history'
 import { closePty, isRunning, openPty, resizePty, writePty } from './pty'
 import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap } from './store'
 import { resumeCommand } from '../shared/resume'
-import { STATUSES, type HistoryInfo, type Session, type Settings } from '../shared/types'
+import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
 
@@ -98,15 +98,25 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
     scheduleSave()
   })
 
-  // Right-click on a row: native menu to change the status. Main applies it and pushes the list.
+  // Right-click on a row: native menu with the row's actions, then its status as a separate group.
+  // Resume, copy and pin go back to the renderer so they share the buttons' logic; status is applied here.
   ipcMain.handle('menu:session', (_e, id: unknown) => {
     const s = typeof id === 'string' ? list().find((x) => x.id === id) : undefined
     const w = win()
     if (!s || !w) return
-    Menu.buildFromTemplate(
-      STATUSES.map((status) => ({
+    const act = (action: SessionAction) => () => send('session:action', action, s.id)
+    const canResume = !!resumable(s.id)
+    const running = isRunning(s.id)
+    const hint = (accelerator: string) => ({ accelerator, registerAccelerator: false }) // shown, not bound
+    Menu.buildFromTemplate([
+      { label: running ? 'Go to Tab' : 'Resume', enabled: canResume, click: act('resume'), ...hint('Enter') },
+      { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
+      { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },
+      { type: 'separator' },
+      { type: 'header', label: 'Status' },
+      ...STATUSES.map((status) => ({
         label: `Mark as ${status}`,
-        type: 'radio',
+        type: 'radio' as const,
         checked: s.status === status,
         click: () => {
           if (s.status === status) return
@@ -115,7 +125,7 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
           push()
         },
       })),
-    ).popup({ window: w })
+    ]).popup({ window: w })
   })
 
   /** Session that can be resumed: known to history and its folder still exists. */

@@ -143,7 +143,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 | Search | Filters the list as you type; fuzzy match | Cmd+F |
 | Pin / unpin | Moves the session to or from the pinned group | Cmd+P |
 | Reorder | Drag by the handle; order is saved immediately | — |
-| Change status | Right-click a row: Mark as In Progress / Parked / Done (current one checked) | — |
+| Row menu | Right-click a row: Resume (Go to Tab when open), Copy Resume Command, Pin/Unpin; then a separate Status group: Mark as In Progress / Parked / Done (current one checked) | — |
 
 Copy moves off Cmd+C, because inside a terminal Cmd+C must keep copying selected text.
 

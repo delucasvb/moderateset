@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { Api, Command, Session } from '../shared/types'
+import type { Api, Command, Session, SessionAction } from '../shared/types'
 
 /** Subscribe to a main → renderer channel; returns an unsubscribe function. */
 function listen<A extends unknown[]>(channel: string, cb: (...args: A) => void): () => void {
@@ -22,6 +22,7 @@ const api: Api = {
   pickFolder: (title, defaultPath) => ipcRenderer.invoke('dialog:pickFolder', title, defaultPath),
   onCommand: (cb) => listen<[Command]>('command', cb),
   showSessionMenu: (id) => void ipcRenderer.invoke('menu:session', id),
+  onSessionAction: (cb) => listen<[SessionAction, string]>('session:action', cb),
   pty: {
     open: (id, cols, rows) => ipcRenderer.invoke('pty:open', id, cols, rows),
     write: (id, data) => ipcRenderer.send('pty:write', id, data),
