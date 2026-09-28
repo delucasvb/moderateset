@@ -1,0 +1,65 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { cleanPatch, loadMeta, merge, saveMeta } from '../src/main/store'
+import type { HistoryInfo } from '../src/shared/types'
+
+let dir: string
+beforeEach(() => {
+  mkdirSync(join(import.meta.dirname, '.tmp'), { recursive: true })
+  dir = mkdtempSync(join(import.meta.dirname, '.tmp/store-'))
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+test('missing file loads as empty', async () => {
+  expect(await loadMeta(join(dir, 'sessions.json'))).toEqual({})
+})
+
+test('save is atomic and round-trips; creates the folder', async () => {
+  const file = join(dir, 'sub', 'sessions.json')
+  await saveMeta(file, { a: { name: 'A', pinned: true } })
+  expect(await loadMeta(file)).toEqual({ a: { name: 'A', pinned: true } })
+  expect(readdirSync(join(dir, 'sub'))).toEqual(['sessions.json']) // no temp file left
+})
+
+test('corrupt file is moved aside, not deleted', async () => {
+  const file = join(dir, 'sessions.json')
+  writeFileSync(file, '{"sessions": {"a": ')
+  expect(await loadMeta(file)).toEqual({})
+  expect(existsSync(file)).toBe(false)
+  const backup = readdirSync(dir).find((f) => f.startsWith('sessions.json.corrupt-'))!
+  expect(readFileSync(join(dir, backup), 'utf8')).toBe('{"sessions": {"a": ')
+})
+
+test('cleanPatch keeps only known, well-typed fields', () => {
+  expect(cleanPatch({ name: 'x', status: 'Done', pinned: 'yes', order: 2, evil: 1, cwd: '/' })).toEqual({ name: 'x', status: 'Done', order: 2 })
+  expect(cleanPatch({ status: 'Bogus' })).toEqual({})
+  expect(cleanPatch(null)).toEqual({})
+})
+
+const h = (id: string, createdAt: string): HistoryInfo => ({
+  id, cwd: `/r/${id}`, firstPrompt: id, createdAt, lastActiveAt: createdAt, messageCount: 1,
+})
+
+test('merge: defaults, history missing, cwd check', () => {
+  const [s, gone] = merge([h('a', '2026-01-01')], { gone: { name: 'Old' } }, (p) => p === '/r/a')
+  expect(s).toMatchObject({ id: 'a', status: 'Parked', pinned: false, name: '', historyMissing: false, cwdExists: true })
+  expect(gone).toMatchObject({ id: 'gone', name: 'Old', historyMissing: true, cwdExists: false })
+})
+
+test('load drops unknown fields from a hand-edited file', async () => {
+  const file = join(dir, 'sessions.json')
+  writeFileSync(file, JSON.stringify({ sessions: { gone: { name: 'Old', cwd: '/evil' } } }))
+  expect(await loadMeta(file)).toEqual({ gone: { name: 'Old' } })
+})
+
+test('merge: history facts win over stored fields with the same name', () => {
+  const [s] = merge([h('a', '2026-01-01')], { a: { cwd: '/evil' } as never }, () => true)
+  expect(s.cwd).toBe('/r/a')
+})
+
+test('merge order: pinned first; unordered (newest first) above ordered', () => {
+  const history = [h('old', '2026-01-01'), h('new', '2026-03-01'), h('mid', '2026-02-01'), h('p', '2025-01-01'), h('o1', '2026-05-01'), h('o2', '2026-05-02')]
+  const meta = { p: { pinned: true }, o1: { order: 1 }, o2: { order: 0 } }
+  expect(merge(history, meta, () => true).map((s) => s.id)).toEqual(['p', 'new', 'mid', 'old', 'o2', 'o1'])
+})

@@ -1,0 +1,75 @@
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, expect, test } from 'vitest'
+import { parseSession, scanHistory, watchHistory, type HistoryCache } from '../src/main/history'
+
+const FIX = join(import.meta.dirname, 'fixtures/projects')
+const DEMO = join(FIX, '-Users-alex-repos-demo')
+const NOTES = join(FIX, '-Users-alex-notes')
+const read = (dir: string, id: string) => parseSession(id, readFileSync(join(dir, `${id}.jsonl`), 'utf8'))
+const ID1 = '11111111-1111-4111-8111-111111111111'
+const ID2 = '22222222-2222-4222-8222-222222222222'
+const ID3 = '33333333-3333-4333-8333-333333333333'
+const ID4 = '44444444-4444-4444-8444-444444444444'
+
+test('normal session: skips meta, commands and tool results; min/max timestamps; dedupes replies', () => {
+  expect(read(DEMO, ID1)).toEqual({
+    id: ID1,
+    cwd: '/Users/alex/repos/demo',
+    gitBranch: 'feat/config',
+    firstPrompt: 'Split config/app.yaml into one file per service',
+    aiTitle: 'Split app config and add tests',
+    createdAt: '2026-09-20T10:00:01.000Z',
+    lastActiveAt: '2026-09-21T08:30:05.000Z',
+    messageCount: 3, // 2 prompts + 1 reply split over 2 lines
+  })
+})
+
+test('array prompt with image; first cwd, last branch', () => {
+  const s = read(DEMO, ID2)!
+  expect(s.firstPrompt).toBe('What is wrong in this screenshot?')
+  expect(s.cwd).toBe('/Users/alex/repos/demo')
+  expect(s.gitBranch).toBe('fix/login')
+  expect(s.aiTitle).toBeUndefined()
+  expect(s.messageCount).toBe(2)
+})
+
+test('session with only local commands is hidden', () => {
+  expect(read(NOTES, ID3)).toBeUndefined()
+})
+
+test('half-written last line is ignored', () => {
+  expect(read(NOTES, ID4)).toMatchObject({ firstPrompt: 'Draft retro questions', messageCount: 1 })
+})
+
+test('branch HEAD (not a git repo) is dropped', () => {
+  const line = { type: 'user', cwd: '/x', gitBranch: 'HEAD', timestamp: '2026-01-01T00:00:00Z', message: { content: 'hi' } }
+  expect(parseSession('id', JSON.stringify(line))?.gitBranch).toBeUndefined()
+})
+
+test('scan: top-level session files only, cache reused for unchanged files', async () => {
+  const cache: HistoryCache = new Map()
+  const first = await scanHistory(FIX, cache)
+  expect(first.map((s) => s.id).sort()).toEqual([ID1, ID2, ID4])
+  const second = await scanHistory(FIX, cache)
+  expect(second.find((s) => s.id === ID1)).toBe(first.find((s) => s.id === ID1))
+})
+
+test('scan: missing folder gives an empty list', async () => {
+  expect(await scanHistory(join(FIX, 'nope'))).toEqual([])
+})
+
+mkdirSync(join(import.meta.dirname, '.tmp'), { recursive: true })
+let tmp: string | undefined
+afterEach(() => tmp && rmSync(tmp, { recursive: true, force: true }))
+
+test('watch: a new session file triggers a change', async () => {
+  tmp = mkdtempSync(join(import.meta.dirname, '.tmp/watch-'))
+  cpSync(FIX, tmp, { recursive: true })
+  const changed = new Promise<void>((resolve) => {
+    const stop = watchHistory(tmp!, () => (stop(), resolve()), 50)
+  })
+  await new Promise((r) => setTimeout(r, 100)) // let FSEvents start
+  writeFileSync(join(tmp, '-Users-alex-notes', '55555555-5555-4555-8555-555555555555.jsonl'), '{}\n')
+  await changed
+})

@@ -17,7 +17,6 @@ export interface TaskSource {
 export interface Meta {
   name: string
   description: string
-  tags: string[]
   status: Status
   pinned: boolean
   order?: number
@@ -25,16 +24,31 @@ export interface Meta {
   links: Link[]
 }
 
+/** Facts read from one Claude Code session file. */
+export interface HistoryInfo {
+  id: string
+  cwd: string
+  gitBranch?: string
+  firstPrompt: string
+  aiTitle?: string
+  createdAt: string
+  lastActiveAt: string
+  messageCount: number
+}
+
 /** Merged view: user metadata plus facts read from Claude Code history. */
-export interface Session extends Meta {
+export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
   id: string
   historyMissing: boolean
   cwdExists: boolean
-  cwd?: string
-  gitBranch?: string
-  firstPrompt?: string
-  aiTitle?: string
-  createdAt?: string
-  lastActiveAt?: string
-  messageCount?: number
+}
+
+/** Exposed by the preload script as `window.api`. */
+export interface Api {
+  home: string
+  historyDir: string
+  listSessions(): Promise<Session[]>
+  /** Called with the full list whenever history changes. Returns an unsubscribe function. */
+  onSessions(cb: (sessions: Session[]) => void): () => void
+  updateMeta(id: string, patch: Partial<Meta>): Promise<void>
 }

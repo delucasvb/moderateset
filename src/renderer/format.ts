@@ -1,4 +1,6 @@
-import type { Session, Status } from '../shared/types'
+import type { Api, Session, Status } from '../shared/types'
+
+export const api = (window as unknown as { api: Api }).api
 
 export const statusColor: Record<Status, string> = {
   'In Progress': 'var(--status-in-progress)',
@@ -13,6 +15,13 @@ export const title = (s: Session): string =>
   s.name || s.aiTitle || (s.firstPrompt ? `"${clip(s.firstPrompt, 30)}"` : s.id.slice(0, 8))
 
 export const folderName = (cwd = ''): string => cwd.split('/').pop() || cwd
+
+/** /Users/me/repos/x → ~/repos/x */
+export const tildify = (p = ''): string => (api.home && (p === api.home || p.startsWith(api.home + '/')) ? '~' + p.slice(api.home.length) : p)
+
+/** Why Play and Copy are unavailable, or undefined when they work. */
+export const cannotResume = (s: Session): string | undefined =>
+  s.historyMissing ? 'Claude Code history for this session is missing' : !s.cwdExists ? 'Folder no longer exists' : undefined
 
 export function ago(iso?: string): string {
   if (!iso) return ''

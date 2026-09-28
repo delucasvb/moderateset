@@ -106,5 +106,6 @@ input, textarea, select { font: inherit; }
 .fact.stacked > span:first-child { width: auto; }
 .actions { display: flex; gap: 8px; }
 .btn-primary { flex-grow: 1; height: 40px; border: none; border-radius: 8px; background: var(--text); color: var(--bg-sidebar); font-weight: 500; }
+.btn-primary:disabled { opacity: 0.35; }
 .actions .btn-secondary { height: 40px; padding: 0 14px; border-radius: 8px; font-size: 14px; }
 .actions .btn-secondary:disabled { opacity: 0.35; }

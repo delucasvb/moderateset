@@ -2,43 +2,53 @@ import { useEffect, useRef, useState } from 'react'
 import type { Meta, Session } from '../shared/types'
 import { resumeCommand } from '../shared/resume'
 import { Details } from './Details'
-import { title } from './format'
+import { api, cannotResume, title } from './format'
 import { CloseIcon } from './icons'
-import { SAMPLE } from './sample'
 import { SessionList, type Filter } from './SessionList'
 
 export function App() {
-  const [sessions, setSessions] = useState<Session[]>(SAMPLE)
+  const [sessions, setSessions] = useState<Session[]>([])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('All')
-  const [selectedId, setSelectedId] = useState<string | undefined>(SAMPLE[0].id)
-  const [tabs, setTabs] = useState<string[]>([SAMPLE[0].id])
-  const [activeTab, setActiveTab] = useState<string | undefined>(SAMPLE[0].id)
+  const [selectedId, setSelectedId] = useState<string>()
+  const [tabs, setTabs] = useState<string[]>([])
+  const [activeTab, setActiveTab] = useState<string>()
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [toast, setToast] = useState<string>()
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
+  useEffect(() => {
+    void api.listSessions().then(setSessions)
+    return api.onSessions(setSessions)
+  }, [])
+
   const find = (id?: string) => sessions.find((s) => s.id === id)
   const isRunning = (id: string) => tabs.includes(id)
-  const patch = (id: string, p: Partial<Meta>) => setSessions((all) => all.map((s) => (s.id === id ? { ...s, ...p } : s)))
+  // Optimistic: update locally, persist in main. Main only pushes on history changes.
+  const patch = (id: string, p: Partial<Meta>) => {
+    setSessions((all) => all.map((s) => (s.id === id ? { ...s, ...p } : s)))
+    void api.updateMeta(id, p)
+  }
 
   // ponytail: substring match like the prototype; MiniSearch replaces it in milestone 3.
   const q = query.trim().toLowerCase()
   const visible = sessions.filter(
     (s) =>
       (filter === 'All' || s.status === filter) &&
-      (!q || [s.name, s.aiTitle, s.description, s.tags.join(' '), s.notes, s.firstPrompt, s.cwd].join(' ').toLowerCase().includes(q)),
+      (!q || [s.name, s.aiTitle, s.description, s.notes, s.firstPrompt, s.cwd].join(' ').toLowerCase().includes(q)),
   )
 
   const play = (id: string) => {
+    const s = find(id)
+    if (!s || cannotResume(s)) return
     if (!tabs.includes(id)) setTabs([...tabs, id])
     setActiveTab(id)
     setSelectedId(id)
   }
   const copy = (id: string) => {
     const s = find(id)
-    if (!s?.cwd || isRunning(id)) return
+    if (!s?.cwd || isRunning(id) || cannotResume(s)) return
     const cmd = resumeCommand(s.cwd, s.id)
     void navigator.clipboard?.writeText(cmd).catch(() => {})
     setToast(cmd)
@@ -61,6 +71,8 @@ export function App() {
     <div className="app">
       <SessionList
         sessions={visible}
+        total={sessions.length}
+        historyDir={api.historyDir}
         query={query}
         onQuery={setQuery}
         filter={filter}
@@ -80,7 +92,8 @@ export function App() {
       <main className="centre">
         <div className="tabbar">
           {tabs.map((id) => {
-            const s = find(id)!
+            const s = find(id)
+            if (!s) return null
             return (
               <div key={id} className={'tab' + (id === activeTab ? ' active' : '')}>
                 <button

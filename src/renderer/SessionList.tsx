@@ -1,12 +1,15 @@
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
-import { ago, folderName, statusColor, title } from './format'
+import { ago, cannotResume, folderName, statusColor, title, tildify } from './format'
 import { CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 
 export type Filter = 'All' | Status
 
 interface Props {
   sessions: Session[]
+  /** Count before search and filter, to tell "no history" from "no match". */
+  total: number
+  historyDir: string
   query: string
   onQuery: (q: string) => void
   filter: Filter
@@ -26,7 +29,8 @@ export function SessionList(p: Props) {
 
   const row = (s: Session) => {
     const running = p.isRunning(s.id)
-    const copyTitle = running ? 'Already running in a tab' : 'Copy resume command'
+    const blocked = cannotResume(s)
+    const copyTitle = blocked ?? (running ? 'Already running in a tab' : 'Copy resume command')
     return (
       <div key={s.id} className={'row' + (s.id === p.selectedId ? ' selected' : '')}>
         <span className="handle" title="Drag to reorder" aria-hidden="true">
@@ -37,7 +41,7 @@ export function SessionList(p: Props) {
           <span className="row-meta">
             <span className="dot" style={{ background: statusColor[s.status] }} />
             <span>
-              {folderName(s.cwd)} · {ago(s.lastActiveAt)}
+              {s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${ago(s.lastActiveAt)}`}
             </span>
             {running && <span className="running">· running</span>}
           </span>
@@ -45,10 +49,10 @@ export function SessionList(p: Props) {
         <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
           <PinIcon on={s.pinned} />
         </button>
-        <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running} aria-label={copyTitle} title={copyTitle}>
+        <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!blocked} aria-label={copyTitle} title={copyTitle}>
           <CopyIcon />
         </button>
-        <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} aria-label="Resume session" title="Resume">
+        <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked} aria-label="Resume session" title={blocked ?? 'Resume'}>
           <PlayIcon />
         </button>
       </div>
@@ -78,7 +82,9 @@ export function SessionList(p: Props) {
         {pinned.map(row)}
         <div className="section">ALL SESSIONS</div>
         {rest.map(row)}
-        {p.sessions.length === 0 && <div className="empty">No sessions match your search.</div>}
+        {p.sessions.length === 0 && (
+          <div className="empty">{p.total === 0 ? `No sessions found in ${tildify(p.historyDir)}` : 'No sessions match your search.'}</div>
+        )}
       </div>
 
       {p.toast && (
