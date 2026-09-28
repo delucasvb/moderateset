@@ -112,17 +112,13 @@ void app.whenReady().then(async () => {
   buildMenu()
   createWindow()
 
-  // Hold the quit until the last debounced edit is on disk.
-  let flushed = false
+  // Hold the quit until the last debounced edit is on disk, then exit.
+  // app.exit, not app.quit: after will-quit was prevented, Electron ignores a second app.quit().
   app.on('will-quit', (e) => {
-    if (flushed) return
     e.preventDefault()
     ipc.stopWatching()
     closeAll()
-    void ipc.flush().finally(() => {
-      flushed = true
-      app.quit()
-    })
+    void ipc.flush().finally(() => app.exit(0))
   })
 })
 app.on('window-all-closed', () => app.quit())
