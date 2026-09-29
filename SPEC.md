@@ -92,7 +92,7 @@ Open tabs and whether a session is running are runtime state only: they live in 
 
 ## Screens
 
-One window: session list on the left, terminal tabs filling the centre, and a collapsible details panel on the right. Plus a small settings dialog. Dark theme only, with the terminal a shade darker than the side panels. Clickable prototype: [Moderateset prototype](https://claude.ai/artifact/2udhCgENsi4g2KK2YcDo5Q).
+One window: session list on the left, terminal tabs filling the centre, and a collapsible details panel on the right. No system title bar: the top row of each panel is the title bar (window buttons, then search, on the left; the terminal tabs in the centre); its empty parts drag the window. Plus a small settings dialog. Dark theme only, with the terminal a shade darker than the side panels. Clickable prototype: [Moderateset prototype](https://claude.ai/artifact/2udhCgENsi4g2KK2YcDo5Q).
 
 **Main window**
 

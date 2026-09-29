@@ -38,9 +38,11 @@ input, textarea, select { font: inherit; }
 
 /* Left: session list */
 .sidebar { width: 320px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg-sidebar); position: relative; }
-.sidebar-head { padding: 20px 20px 12px; display: flex; flex-direction: column; gap: 12px; }
-.app-title { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-.search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: var(--bg-input); border: 1px solid var(--border-input); border-radius: 8px; }
+.sidebar-top { height: 44px; flex-shrink: 0; display: flex; align-items: center; padding: 0 12px 0 84px; border-bottom: 1px solid var(--border); }
+.fullscreen .sidebar-top { padding-left: 12px; }
+.sidebar-top .search { flex-grow: 1; min-width: 0; }
+.sidebar-head { padding: 12px 20px; display: flex; flex-direction: column; gap: 12px; }
+.search { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: var(--bg-input); border: 1px solid var(--border-input); border-radius: 8px; }
 .search input { flex-grow: 1; border: none; outline: none; background: transparent; color: var(--text); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { height: 30px; padding: 0 10px; border-radius: 15px; font-size: 12px; border: 1px solid var(--border-input); background: var(--bg-input); color: var(--text-strong-muted); }
@@ -170,3 +172,7 @@ input, textarea, select { font: inherit; }
 .combo-list li .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .combo-tag { flex-shrink: 0; font-size: 10px; color: var(--text-muted); letter-spacing: 0.04em; }
 .hint.error { color: var(--status-parked); }
+
+/* Custom title bar: the top rows move the window; anything clickable in them doesn't. */
+.sidebar-top, .tabbar, .details > .details-head { -webkit-app-region: drag; user-select: none; }
+.sidebar-top :is(button, input, label), .tabbar :is(button, .tab), .details > .details-head button { -webkit-app-region: no-drag; }

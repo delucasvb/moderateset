@@ -7,6 +7,7 @@ import './theme.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { api } from './format'
 
 // Auto-hide scrollbars: mark whatever is scrolling for a moment, so CSS shows its thumb.
 const hideTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
@@ -21,6 +22,9 @@ document.addEventListener(
   },
   true,
 )
+
+// No window buttons in full screen: CSS drops the space kept for them.
+api.onFullscreen((on) => document.body.classList.toggle('fullscreen', on))
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

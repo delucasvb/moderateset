@@ -75,6 +75,9 @@ function createWindow(): void {
     minHeight: 500,
     title: 'Moderateset',
     backgroundColor: '#141413',
+    // Our own top row is the title bar: tabs sit next to the window buttons, centred in its 44 px.
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 16, y: 15 },
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -86,6 +89,9 @@ function createWindow(): void {
   })
   win.once('ready-to-show', () => win?.show())
   win.on('closed', () => (win = undefined))
+  // Full screen hides the window buttons, so the renderer can drop the space it keeps for them.
+  win.on('enter-full-screen', () => win?.webContents.send('window:fullscreen', true))
+  win.on('leave-full-screen', () => win?.webContents.send('window:fullscreen', false))
 
   // Every way out (Cmd+Q, red button, Window › Close) closes this window first, so ask here.
   // Preventing the close also cancels a pending quit.

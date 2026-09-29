@@ -92,6 +92,8 @@ export interface Api {
   /** Native folder picker; undefined when cancelled. */
   pickFolder(title: string, defaultPath?: string): Promise<string | undefined>
   onCommand(cb: (cmd: Command) => void): () => void
+  /** The window entered (true) or left (false) full screen. */
+  onFullscreen(cb: (on: boolean) => void): () => void
   /** Native right-click menu for a session row. Status changes arrive via onSessions, other actions via onSessionAction. */
   showSessionMenu(id: string): void
   onSessionAction(cb: (action: SessionAction, id: string) => void): () => void

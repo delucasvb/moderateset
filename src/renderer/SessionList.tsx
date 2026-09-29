@@ -65,13 +65,15 @@ export function SessionList({ searchRef, ...p }: Props) {
 
   return (
     <aside className="sidebar" ref={asideRef}>
-      <div className="sidebar-head">
-        <div className="app-title">Moderateset</div>
+      {/* Title-bar row: window buttons on the left, then search. */}
+      <div className="sidebar-top">
         <label className="search">
           <SearchIcon />
           <span className="sr-only">Search sessions</span>
           <input ref={searchRef} type="text" placeholder="Search sessions" value={p.query} onChange={(e) => p.onQuery(e.target.value)} />
         </label>
+      </div>
+      <div className="sidebar-head">
         <div className="chips">
           {(['All', ...STATUSES] as Filter[]).map((f) => (
             <button key={f} type="button" className="chip" aria-pressed={p.filter === f} onClick={() => p.onFilter(f)}>

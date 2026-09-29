@@ -25,6 +25,7 @@ const api: Api = {
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   pickFolder: (title, defaultPath) => ipcRenderer.invoke('dialog:pickFolder', title, defaultPath),
   onCommand: (cb) => listen<[Command]>('command', cb),
+  onFullscreen: (cb) => listen<[boolean]>('window:fullscreen', cb),
   showSessionMenu: (id) => void ipcRenderer.invoke('menu:session', id),
   onSessionAction: (cb) => listen<[SessionAction, string]>('session:action', cb),
   pty: {
