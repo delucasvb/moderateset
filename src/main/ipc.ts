@@ -126,7 +126,7 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
     const running = isRunning(s.id)
     const hint = (accelerator: string) => ({ accelerator, registerAccelerator: false }) // shown, not bound
     Menu.buildFromTemplate([
-      { label: running ? 'Go to Tab' : 'Resume', enabled: canStart, click: act('resume'), ...hint('Enter') },
+      { label: 'Resume', enabled: canStart && !running, click: act('resume'), ...hint('Enter') },
       { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
       { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint('Cmd+T') },
       { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },

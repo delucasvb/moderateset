@@ -89,7 +89,6 @@ export function App() {
 
   const find = (id?: string) => sessions.find((s) => s.id === id)
   const isRunning = (id: string) => !!spaces[id]?.claude && !exited.has(id)
-  const shellCount = (id: string) => spaces[id]?.shells.length ?? 0
   // Optimistic: update and re-sort locally, persist in main. Main only pushes on history changes.
   const patch = (id: string, p: Partial<Meta>) => {
     setSessions((all) => sortSessions(all.map((s) => (s.id === id ? { ...s, ...p } : s))))
@@ -246,8 +245,13 @@ export function App() {
     }),
   )
   // Enter plays the focused row (or the selected one when nothing has focus). Buttons and inputs keep their own Enter.
+  // Cmd+N is handled here too, not only by the menu, so it works wherever focus is (terminal included).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        return setNewOpen(true)
+      }
       if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return
       const el = document.activeElement as HTMLElement | null
       const id = el?.classList.contains('row-main') ? el.dataset.id : el === document.body ? selectedId : undefined
@@ -273,7 +277,6 @@ export function App() {
         onFilter={setFilter}
         selectedId={selectedId}
         isRunning={isRunning}
-        shellCount={shellCount}
         onSelect={setSelectedId}
         onPlay={play}
         onCopy={copy}

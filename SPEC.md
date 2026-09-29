@@ -117,7 +117,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 ```
 
 - **Left — session list:** pinned group on top, then one flat list of all sessions in manual order. Sessions with status Done move to a "Done" section docked at the bottom of the pane, always in view; its rows scroll inside it. Status wins over pin. Every group header (Pinned, All sessions, Done) is sticky and shows a count. The divider above Done can be dragged to resize it (double-click resets). Scrollbars auto-hide, as in Mac apps. No grouping by project; search and the status filter do that job. Each row shows name (or first prompt), project folder, a running indicator, and the Play and Copy buttons. Clicking a row selects it and shows its details.
-- **Centre — terminal tabs:** one tab per open session, running Claude Code, optionally with shells: a resizable, collapsible panel below Claude holds plain shells (the user's login shell) in the session's folder, one sub-tab each. Closing a shell (its ×, `exit`, or Cmd+W while it has focus) ends only that shell; closing the session tab ends Claude and its shells. New shells get focus. The list shows "· N shells" next to a session. Closing a tab ends that process; the session stays in the list and can be resumed. If Claude Code exits by itself, the tab stays open with an "exited" line until closed, and the session no longer counts as running.
+- **Centre — terminal tabs:** one tab per open session, running Claude Code, optionally with shells: a resizable, collapsible panel below Claude holds plain shells (the user's login shell) in the session's folder, one sub-tab each. Closing a shell (its ×, `exit`, or Cmd+W while it has focus) ends only that shell; closing the session tab ends Claude and its shells. New shells get focus. Closing a tab ends that process; the session stays in the list and can be resumed. If Claude Code exits by itself, the tab stays open with an "exited" line until closed, and the session no longer counts as running.
 - **Right — details panel:** editable name, description, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. The selected session drives all three panes: selecting a row shows its tab if it is open, or a "not open" placeholder with Resume in the centre; selecting a tab selects its row.
 - **Empty state:** "No sessions found in \~/.claude/projects" with a button to pick another location. With no tabs open, the centre shows "Press Play on a session to start".
 - **Quitting** with running sessions asks for confirmation, since it stops them.
@@ -136,7 +136,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 | Action | Behaviour | Shortcut |
 | --- | --- | --- |
 | New session | "+ New session" at the top of All sessions, sticky with its header so it stays in view. Opens a dialog: a one-line Folder field with autocomplete (subfolders as you type, recent session folders; Tab completes, ↑↓ chooses) and an optional multi-line First prompt. Start (Enter, or ⌘↩ in the prompt) runs `claude --session-id <new uuid> ['<prompt>']` in a new tab; the prompt is sent once, never on a restart. The row shows the prompt (or "New session"), status In Progress, until Claude Code writes its history. Closed before any prompt, it disappears. Copy is available after the first prompt | Cmd+N |
-| Play | Opens a terminal tab in the app and resumes the session; if it's already open, focuses that tab | Enter, or double-click the row |
+| Play | Opens a terminal tab in the app and resumes the session. Disabled while the session runs (selecting its row already shows its tab) | Enter, or double-click the row |
 | Copy | Copies the resume command to the clipboard, shows "Copied". Disabled while the session is open in a tab, to avoid a duplicate resume | Cmd+Shift+C |
 | Close tab | Ends that Claude Code process and its shells; the session stays in the list. With focus in a shell, closes only that shell | Cmd+W |
 | New shell | Opens a shell in the selected session's folder, in the panel below Claude | Cmd+T |
@@ -147,7 +147,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 | Search | Filters the list as you type; fuzzy match | Cmd+F |
 | Pin / unpin | Moves the session to or from the pinned group | Cmd+P |
 | Reorder | Drag by the handle; order is saved immediately | — |
-| Row menu | Right-click a row: Resume (Go to Tab when open), Copy Resume Command, Pin/Unpin; then a separate Status group: Mark as In Progress / Parked / Done (current one checked) | — |
+| Row menu | Right-click a row: Resume (disabled while running), Copy Resume Command, Pin/Unpin; then a separate Status group: Mark as In Progress / Parked / Done (current one checked) | — |
 
 Copy moves off Cmd+C, because inside a terminal Cmd+C must keep copying selected text.
 

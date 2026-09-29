@@ -24,7 +24,6 @@ interface Props {
   onFilter: (f: Filter) => void
   selectedId?: string
   isRunning: (id: string) => boolean
-  shellCount: (id: string) => number
   onSelect: (id: string) => void
   onPlay: (id: string) => void
   onCopy: (id: string) => void
@@ -180,7 +179,6 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
           <span className="dot" style={{ background: statusColor[s.status] }} />
           <span onMouseEnter={tooltipIfTruncated}>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${s.isNew ? 'new' : ago(s.lastActiveAt)}`}</span>
           {running && <span className="running">· running</span>}
-          {p.shellCount(s.id) > 0 && <span className="running">· {p.shellCount(s.id) === 1 ? '1 shell' : `${p.shellCount(s.id)} shells`}</span>}
         </span>
       </button>
       <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
@@ -189,7 +187,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
       <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!noCopy} aria-label={copyTitle} title={copyTitle}>
         <CopyIcon />
       </button>
-      <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked} aria-label="Resume session" title={blocked ?? 'Resume'}>
+      <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked || running} aria-label="Resume session" title={blocked ?? (running ? 'Already running' : 'Resume')}>
         <PlayIcon />
       </button>
     </div>

@@ -81,7 +81,9 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
           </div>
 
           <div className="actions">
-            <button type="button" className="btn-primary" onClick={onPlay} disabled={!!blocked} title={blocked}>{running ? 'Go to tab' : 'Resume'}</button>
+            <button type="button" className="btn-primary" onClick={onPlay} disabled={!!blocked || running} title={blocked ?? (running ? 'Already running' : undefined)}>
+              Resume
+            </button>
             <button type="button" className="btn-secondary" onClick={onCopy} disabled={running || !!noCopy} title={noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')}>
               Copy command
             </button>
