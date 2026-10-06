@@ -9,7 +9,8 @@ const ptys = new Map<string, IPty>()
 export const SHELL_TERM = /^(.+):shell:\d+$/
 
 // Set by a parent Claude Code session (e.g. when this app is started from one); would confuse the child.
-const DROP_ENV = /^(ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$)/
+// CLAUDE_CODE_CHILD_SESSION in particular turns off transcript saving, so the session wouldn't reach history.
+const DROP_ENV = /^(ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_CHILD_SESSION$)/
 
 function env(): Record<string, string> {
   const out: Record<string, string> = {}

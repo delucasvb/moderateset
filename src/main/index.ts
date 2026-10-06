@@ -1,11 +1,11 @@
-import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { defaultSettings, setupIpc } from './ipc'
 import { basename } from 'node:path'
 import { closeAll, runningCounts } from './pty'
 
-import type { Command } from '../shared/types'
+import type { Command, QuickStart } from '../shared/types'
 
 let win: BrowserWindow | undefined
 /** Set once IPC is up: stop processes, save edits, exit. Safe to call twice. */
@@ -14,6 +14,28 @@ let shutdown = () => app.exit(0)
 const plural = (n: number, word: string) => (n === 0 ? '' : n === 1 ? `1 ${word}` : `${n} ${word}s`)
 
 const send = (cmd: Command) => () => win?.webContents.send('command', cmd)
+
+let quickStarts: QuickStart[] = []
+const tilde = (p: string) => (p.startsWith(homedir()) ? '~' + p.slice(homedir().length) : p)
+
+/** Quick starts as menu items; the first nine get ⌥⌘1–9 (bound in the app menu, shown as hints elsewhere). */
+function quickStartItems(bind: boolean): MenuItemConstructorOptions[] {
+  const items: MenuItemConstructorOptions[] = quickStarts.map((q, i) => ({
+    label: q.name,
+    sublabel: q.prompt.split('\n')[0].slice(0, 60) || tilde(q.folder),
+    toolTip: `${q.prompt ? q.prompt.slice(0, 200) + '\n' : ''}in ${tilde(q.folder)}`,
+    click: () => win?.webContents.send('quickstart:run', i),
+    ...(i < 9 ? { accelerator: `Alt+Cmd+${i + 1}`, registerAccelerator: bind } : {}),
+  }))
+  if (!items.length) items.push({ label: 'No quick starts yet', enabled: false })
+  return [...items, { type: 'separator' }, { label: 'Manage Quick Starts…', click: send('settings') }]
+}
+
+// The ▾ next to New session: the same list, as a popup under the button.
+ipcMain.handle('menu:quickStarts', (_e, x: unknown, y: unknown) => {
+  if (!win || typeof x !== 'number' || typeof y !== 'number') return
+  Menu.buildFromTemplate(quickStartItems(false)).popup({ window: win, x: Math.round(x), y: Math.round(y) })
+})
 
 // Shortcuts live in the menu so they work while the terminal has focus.
 // Enter (Play) is handled in the renderer: as a menu key it would break typing.
@@ -38,6 +60,7 @@ function buildMenu() {
       label: 'Session',
       submenu: [
         { label: 'New Session…', accelerator: 'Cmd+N', click: send('newSession') },
+        { label: 'Quick Starts', submenu: quickStartItems(true) },
         { type: 'separator' },
         { label: 'Copy Resume Command', accelerator: 'Cmd+Shift+C', click: send('copy') },
         { label: 'Pin / Unpin', accelerator: 'Cmd+P', click: send('pin') },
@@ -126,8 +149,11 @@ function createWindow(): void {
 
 void app.whenReady().then(async () => {
   const userData = app.getPath('userData')
-  const ipc = await setupIpc(join(userData, 'settings.json'), defaultSettings(homedir(), userData), () => win)
-  buildMenu()
+  // The menu lists the quick starts, so it's rebuilt whenever settings change.
+  const ipc = await setupIpc(join(userData, 'settings.json'), defaultSettings(homedir(), userData), () => win, (s) => {
+    quickStarts = s.quickStarts
+    buildMenu()
+  })
   createWindow()
 
   // Hold the quit until the last debounced edit is on disk, then exit.

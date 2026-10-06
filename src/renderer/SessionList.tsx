@@ -31,7 +31,7 @@ interface Props {
   /** New top-to-bottom order of one group. */
   onReorder: (ids: string[]) => void
   onNewSession: () => void
-  toast?: string
+  toast?: { title: string; detail?: string }
 }
 
 export function SessionList({ searchRef, ...p }: Props) {
@@ -96,9 +96,23 @@ export function SessionList({ searchRef, ...p }: Props) {
             {/* Header and New session stick together, so the button stays in view. */}
             <div className="group-head">
               <div className="section">ALL SESSIONS · {rest.length}</div>
-              <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new Claude Code session (⌘N)">
-                <span aria-hidden="true">+</span> New session
-              </button>
+              <div className="new-split">
+                <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new Claude Code session (⌘N)">
+                  <span aria-hidden="true">+</span> New session
+                </button>
+                <button
+                  type="button"
+                  className="new-session new-more"
+                  aria-label="Quick starts"
+                  title="Quick starts (⌥⌘1–9)"
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect()
+                    api.showQuickStartMenu(r.left, r.bottom + 4)
+                  }}
+                >
+                  ▾
+                </button>
+              </div>
             </div>
             {rows(rest)}
             {p.sessions.length === 0 &&
@@ -136,8 +150,8 @@ export function SessionList({ searchRef, ...p }: Props) {
 
       {p.toast && (
         <div className="toast" role="status">
-          <strong>Copied resume command</strong>
-          <span>{p.toast}</span>
+          <strong>{p.toast.title}</strong>
+          {p.toast.detail && <span>{p.toast.detail}</span>}
         </div>
       )}
     </aside>

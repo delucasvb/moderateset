@@ -151,7 +151,7 @@ input, textarea, select { font: inherit; }
 .actions .btn-secondary:disabled { opacity: 0.35; }
 
 /* Settings dialog */
-.settings { width: 480px; max-width: calc(100vw - 48px); padding: 0; border: 1px solid var(--border-input); border-radius: 10px; background: var(--bg-details); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / 0.5); }
+.settings { width: 560px; max-width: calc(100vw - 48px); padding: 0; border: 1px solid var(--border-input); border-radius: 10px; background: var(--bg-details); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / 0.5); }
 .settings::backdrop { background: rgb(0 0 0 / 0.5); }
 .path-row { display: flex; align-items: center; gap: 8px; }
 .path-row .mono { flex-grow: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
@@ -202,3 +202,22 @@ input, textarea, select { font: inherit; }
 .reader-text { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 20px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .reader-actions { padding: 12px 20px 16px; justify-content: flex-end; }
 .reader-actions .btn-secondary { flex-grow: 0; }
+
+/* New session split button: main action + quick starts dropdown */
+.new-split { display: flex; gap: 4px; }
+.new-split .new-session:first-child { flex-grow: 1; }
+.new-more { width: 44px; flex-shrink: 0; font-size: 13px; color: var(--text-label); }
+.combo-desc { flex-grow: 1; min-width: 0; color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-dialog .actions .spacer { flex-grow: 1; }
+.new-dialog .actions { justify-content: flex-start; }
+.saved-quick { align-self: center; }
+.save-quick input { flex-grow: 1; }
+
+/* Quick starts in Settings */
+.quick-starts { gap: 8px; }
+.quick-row { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.quick-head { display: flex; align-items: center; gap: 4px; }
+.quick-head input { flex-grow: 1; }
+.quick-key { font: 11px var(--font-mono); color: var(--text-muted); padding: 0 6px; }
+.find-toggle:disabled { opacity: 0.3; }
+.add-quick { align-self: flex-start; }

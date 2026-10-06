@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
+import { listSlashCommands } from './commands'
 import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
 import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
@@ -22,10 +23,17 @@ function isDir(p: string) {
 }
 
 /** Owns settings and the merged session list, and serves them to the renderer. */
-export async function setupIpc(settingsFile: string, defaults: Settings, win: () => BrowserWindow | undefined) {
+export async function setupIpc(
+  settingsFile: string,
+  defaults: Settings,
+  win: () => BrowserWindow | undefined,
+  /** Called with the settings at start and after every change (e.g. to rebuild the menu). */
+  onSettings: (s: Settings) => void,
+) {
   const send = (channel: string, ...args: unknown[]) => win()?.webContents.send(channel, ...args)
   const claudeDir = join(homedir(), '.claude') // read-only, always
   let settings = await loadSettings(settingsFile, defaults, claudeDir)
+  onSettings(settings)
   let history: HistoryInfo[] = []
   let meta: MetaMap = {}
   let cache: HistoryCache = new Map()
@@ -87,7 +95,25 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
     savingSettings = savingSettings.then(() => writeJsonAtomic(settingsFile, next)).catch((e) => console.error('saving settings failed', e))
     await savingSettings
     if (next.metaFile !== prev.metaFile || next.historyDir !== prev.historyDir) push()
+    onSettings(settings)
     return settings
+  })
+  ipcMain.handle('commands:list', (_e, folder: unknown) =>
+    listSlashCommands(typeof folder === 'string' && folder.trim() ? expandHome(folder.trim()) : undefined),
+  )
+  ipcMain.handle('dialog:askMarkDone', async (_e, title: unknown) => {
+    const w = win()
+    const opts = {
+      type: 'question' as const,
+      buttons: ['Mark as Done', 'Keep Status', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      message: `Is “${typeof title === 'string' ? title.slice(0, 120) : 'this session'}” done?`,
+      detail: 'Closing the tab ends Claude Code and its shells.',
+      checkboxLabel: 'Don’t ask again',
+    }
+    const r = w ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts)
+    return { choice: (['done', 'keep', 'cancel'] as const)[r.response], dontAskAgain: r.checkboxChecked }
   })
   ipcMain.handle('dialog:pickFolder', async (_e, title: unknown, defaultPath: unknown) => {
     const w = win()
@@ -255,4 +281,6 @@ export const defaultSettings = (home: string, userData: string): Settings => ({
   terminalFont: '"IBM Plex Mono", Menlo, monospace',
   terminalFontSize: 13,
   hideDone: false,
+  askDoneOnClose: true,
+  quickStarts: [],
 })

@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react'
-import type { Settings } from '../shared/types'
+import { useEffect, useRef, useState } from 'react'
+import type { QuickStart, Settings } from '../shared/types'
 import { api, tildify } from './format'
+import { CloseIcon } from './icons'
+import { PromptField } from './PromptField'
 
 interface Props {
   settings: Settings
@@ -62,6 +64,13 @@ export function SettingsDialog({ settings: s, onChange, onClose }: Props) {
           <span>Hide sessions marked Done</span>
         </label>
         <div className="hint">Search and the Done filter still show them.</div>
+        <label className="check">
+          <input type="checkbox" checked={s.askDoneOnClose} onChange={(e) => onChange({ askDoneOnClose: e.target.checked })} />
+          <span>Ask to mark a session Done when closing its tab</span>
+        </label>
+
+        <QuickStarts list={s.quickStarts} onChange={(quickStarts) => onChange({ quickStarts })} />
+
         <div className="actions">
           <button type="button" className="btn-primary" onClick={() => ref.current?.close()}>Done</button>
         </div>
@@ -69,3 +78,93 @@ export function SettingsDialog({ settings: s, onChange, onClose }: Props) {
     </dialog>
   )
 }
+
+/** Quick starts: one-click new sessions (the ▾ next to New session, and ⌥⌘1–9). */
+function QuickStarts({ list, onChange }: { list: QuickStart[]; onChange: (l: QuickStart[]) => void }) {
+  const update = (id: string, patch: Partial<QuickStart>) => onChange(list.map((q) => (q.id === id ? { ...q, ...patch } : q)))
+  const move = (i: number, by: number) => {
+    const l = [...list]
+    ;[l[i], l[i + by]] = [l[i + by], l[i]]
+    onChange(l)
+  }
+  return (
+    <div className="field quick-starts">
+      <span>Quick starts</span>
+      {list.length === 0 && <div className="hint">None yet. Add one here, or use “Save as quick start” in the New session dialog.</div>}
+      {list.map((q, i) => (
+        <QuickStartRow
+          key={q.id}
+          q={q}
+          shortcut={i < 9 ? `⌥⌘${i + 1}` : undefined}
+          onChange={(p) => update(q.id, p)}
+          onUp={i > 0 ? () => move(i, -1) : undefined}
+          onDown={i < list.length - 1 ? () => move(i, 1) : undefined}
+          onRemove={() => onChange(list.filter((x) => x.id !== q.id))}
+        />
+      ))}
+      <button
+        type="button"
+        className="btn-secondary add-quick"
+        onClick={() => onChange([...list, { id: crypto.randomUUID(), name: 'New quick start', prompt: '', folder: '~' }])}
+      >
+        + Add quick start
+      </button>
+    </div>
+  )
+}
+
+interface RowProps {
+  q: QuickStart
+  shortcut?: string
+  onChange: (p: Partial<QuickStart>) => void
+  onUp?: () => void
+  onDown?: () => void
+  onRemove: () => void
+}
+
+/** Edits keep local state, so typing isn't disturbed while settings round-trip through main. */
+function QuickStartRow({ q, shortcut, onChange, onUp, onDown, onRemove }: RowProps) {
+  const [name, setName] = useState(q.name)
+  const [folder, setFolder] = useState(q.folder)
+  const [prompt, setPrompt] = useState(q.prompt)
+  return (
+    <div className="quick-row">
+      <div className="quick-head">
+        <input type="text" value={name} placeholder="Name" aria-label="Name" onChange={(e) => {
+            setName(e.target.value)
+            onChange({ name: e.target.value })
+          }}
+        />
+        {shortcut && <span className="quick-key">{shortcut}</span>}
+        <button type="button" className="find-toggle" onClick={onUp} disabled={!onUp} aria-label="Move up" title="Move up">↑</button>
+        <button type="button" className="find-toggle" onClick={onDown} disabled={!onDown} aria-label="Move down" title="Move down">↓</button>
+        <button type="button" className="find-toggle" onClick={onRemove} aria-label="Remove" title="Remove">
+          <CloseIcon />
+        </button>
+      </div>
+      <input
+        type="text"
+        className="mono"
+        value={folder}
+        placeholder="Folder, e.g. ~/repos/app"
+        aria-label="Folder"
+        spellCheck={false}
+        onChange={(e) => {
+          setFolder(e.target.value)
+          if (/^[/~]/.test(e.target.value.trim())) onChange({ folder: e.target.value.trim() })
+        }}
+      />
+      <PromptField
+        value={prompt}
+        onChange={(v) => {
+          setPrompt(v)
+          onChange({ prompt: v })
+        }}
+        folder={folder}
+        rows={2}
+        placeholder="Opening prompt or /command (optional)"
+      />
+    </div>
+  )
+}
+

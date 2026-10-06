@@ -136,9 +136,11 @@ Every action works from both the list row and the detail pane, and from the keyb
 | Action | Behaviour | Shortcut |
 | --- | --- | --- |
 | New session | "+ New session" at the top of All sessions, sticky with its header so it stays in view. Opens a dialog: a one-line Folder field with autocomplete (subfolders as you type, recent session folders; Tab completes, ↑↓ chooses) and an optional multi-line First prompt. Start (Enter, or ⌘↩ in the prompt) runs `claude --session-id <new uuid> ['<prompt>']` in a new tab; the prompt is sent once, never on a restart. The row shows the prompt (or "New session"), status In Progress, until Claude Code writes its history. Closed before any prompt, it disappears. Copy is available after the first prompt | Cmd+N |
+| Quick starts | Saved new-session presets (name, opening prompt or /command, fixed folder), like bookmarks. Started from the ▾ next to New session or Session › Quick Starts; the first nine with ⌥⌘1–9. Created with "Save as quick start" in the New session dialog; edited, reordered and removed in Settings. Stored in settings.json | ⌥⌘1–9 |
+| Prompt autocomplete | In prompt fields, "/" at the start suggests slash commands: Claude Code built-ins, your own commands and skills (~/.claude) and the folder's (.claude/commands, .claude/skills). Read-only | — |
 | Play | Opens a terminal tab in the app and resumes the session. Disabled while the session runs (selecting its row already shows its tab) | Enter, or double-click the row |
 | Copy | Copies the resume command to the clipboard, shows "Copied". Disabled while the session is open in a tab, to avoid a duplicate resume | Cmd+Shift+C |
-| Close tab | Ends that Claude Code process and its shells; the session stays in the list. With focus in a shell, closes only that shell | Cmd+W |
+| Close tab | Ends that Claude Code process and its shells; the session stays in the list. First asks "Is it done?" (Mark as Done / Keep Status / Cancel, with Don't ask again; also a Settings option) unless it's already Done or brand new. With focus in a shell, closes only that shell | Cmd+W |
 | New shell | Opens a shell in the selected session's folder, in the panel below Claude | Cmd+T |
 | Toggle shell panel | Shows or hides the shell panel (opens a shell if there is none) | Ctrl+` |
 | Switch shell | Next / previous shell | Cmd+Option+] / [ |

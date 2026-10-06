@@ -1,7 +1,7 @@
 // sessions.json: the user's own metadata, keyed by session id. Only edited fields are stored.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { HistoryInfo, Meta, Session, Settings } from '../shared/types'
+import type { HistoryInfo, Meta, QuickStart, Session, Settings } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { sortSessions } from '../shared/order'
 
@@ -57,7 +57,17 @@ export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: strin
     terminalFont: str('terminalFont'),
     terminalFontSize: size >= 8 && size <= 32 ? size : defaults.terminalFontSize,
     hideDone: typeof o.hideDone === 'boolean' ? o.hideDone : defaults.hideDone,
+    askDoneOnClose: typeof o.askDoneOnClose === 'boolean' ? o.askDoneOnClose : defaults.askDoneOnClose,
+    quickStarts: Array.isArray(o.quickStarts) ? o.quickStarts.flatMap(cleanQuickStart).slice(0, 30) : defaults.quickStarts,
   }
+}
+
+function cleanQuickStart(q: unknown): QuickStart[] {
+  const o = (q && typeof q === 'object' ? q : {}) as Record<string, unknown>
+  const str = (k: string, max: number) => (typeof o[k] === 'string' ? (o[k] as string).slice(0, max) : '')
+  const folder = str('folder', 1000).trim()
+  if (!folder.startsWith('/') && !folder.startsWith('~')) return []
+  return [{ id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder }]
 }
 
 /** Missing or unreadable file → defaults. Settings are easy to redo, so no backup. */

@@ -64,7 +64,7 @@ test('merge order: pinned first; unordered (newest first) above ordered', () => 
   expect(merge(history, meta, () => true).map((s) => s.id)).toEqual(['p', 'new', 'mid', 'old', 'o2', 'o1'])
 })
 
-const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false }
+const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false, askDoneOnClose: true, quickStarts: [] }
 
 test('cleanSettings: keeps valid values, falls back on bad ones', () => {
   expect(cleanSettings({ historyDir: '/x/', terminalFontSize: 15.4, hideDone: true, junk: 1 }, DEF, '/h/.claude')).toEqual({ ...DEF, historyDir: '/x', terminalFontSize: 15, hideDone: true })
@@ -85,4 +85,17 @@ test('merge: new sessions show until their history arrives', () => {
   expect(merged).toHaveLength(1)
   expect(merged[0]).toMatchObject({ id: 'n1', firstPrompt: 'n1', status: 'In Progress' })
   expect(merged[0].isNew).toBeUndefined()
+})
+
+test('cleanSettings: quick starts keep valid entries only', () => {
+  const qs = cleanSettings(
+    { quickStarts: [{ id: 'a', name: 'Morning', prompt: '/morning', folder: '~/notes' }, { name: 'bad', folder: 'relative' }, 'junk', { id: 'b', prompt: '', folder: '/repo' }], askDoneOnClose: false },
+    DEF,
+    '/h/.claude',
+  )
+  expect(qs.quickStarts).toEqual([
+    { id: 'a', name: 'Morning', prompt: '/morning', folder: '~/notes' },
+    { id: 'b', name: '/repo', prompt: '', folder: '/repo' }, // nameless: named after its folder
+  ])
+  expect(qs.askDoneOnClose).toBe(false)
 })

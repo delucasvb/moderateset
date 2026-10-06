@@ -53,12 +53,32 @@ export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
 }
 
 /** Stored in settings.json in the app's own folder (it says where sessions.json lives). */
+/** A saved new-session preset, started with one click (like a bookmark). */
+export interface QuickStart {
+  id: string
+  name: string
+  /** Opening prompt; may be a slash command such as /review. Empty: just open Claude Code. */
+  prompt: string
+  /** Fixed folder; may start with ~. */
+  folder: string
+}
+
 export interface Settings {
   historyDir: string
   metaFile: string
   terminalFont: string
   terminalFontSize: number
   hideDone: boolean
+  /** Ask "Mark as Done?" when closing a session's tab. */
+  askDoneOnClose: boolean
+  quickStarts: QuickStart[]
+}
+
+/** A slash command for prompt autocomplete. */
+export interface SlashCommand {
+  name: string
+  description?: string
+  source: 'built-in' | 'user' | 'project' | 'skill'
 }
 
 /** Row actions picked in the right-click menu, carried out by the renderer. */
@@ -101,6 +121,14 @@ export interface Api {
   /** Native folder picker; undefined when cancelled. */
   pickFolder(title: string, defaultPath?: string): Promise<string | undefined>
   onCommand(cb: (cmd: Command) => void): () => void
+  /** A quick start was picked (dropdown or ⌥⌘1–9), by index in settings.quickStarts. */
+  onQuickStart(cb: (index: number) => void): () => void
+  /** Native dropdown of quick starts, opened below a point in the window. */
+  showQuickStartMenu(x: number, y: number): void
+  /** Slash commands for autocomplete: built-ins, your commands and skills, and the folder's own. */
+  slashCommands(folder?: string): Promise<SlashCommand[]>
+  /** Native "Mark as Done?" question when closing a tab. */
+  askMarkDone(title: string): Promise<{ choice: 'done' | 'keep' | 'cancel'; dontAskAgain: boolean }>
   /** The window entered (true) or left (false) full screen. */
   onFullscreen(cb: (on: boolean) => void): () => void
   /** Native right-click menu for a session row. Status changes arrive via onSessions, other actions via onSessionAction. */

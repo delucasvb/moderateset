@@ -48,7 +48,7 @@ export function App() {
   // Sessions whose Claude Code process ended by itself. The tab stays, but no longer counts as running.
   const [exited, setExited] = useState<Set<string>>(new Set())
   const [detailsOpen, setDetailsOpen] = useState(true)
-  const [toast, setToast] = useState<string>()
+  const [toast, setToast] = useState<{ title: string; detail?: string }>()
   const [settings, setSettings] = useState<Settings>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -145,15 +145,22 @@ export function App() {
   const copy = (id: string) => {
     const s = find(id)
     if (!s || isRunning(id) || cannotCopy(s)) return
-    void api.copyResume(id).then((cmd) => {
-      if (!cmd) return
-      setToast(cmd)
-      clearTimeout(toastTimer.current)
-      toastTimer.current = setTimeout(() => setToast(undefined), 2200)
-    })
+    void api.copyResume(id).then((cmd) => cmd && showToast('Copied resume command', cmd))
   }
-  /** Close a session's tab: ends Claude Code and all its shells. */
-  const close = (id: string) => {
+  const showToast = (title: string, detail?: string) => {
+    setToast({ title, detail })
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(undefined), 2600)
+  }
+  /** Close a session's tab: ends Claude Code and all its shells. Asks first whether the session is Done. */
+  const close = async (id: string) => {
+    const s = find(id)
+    if (s && settings?.askDoneOnClose && s.status !== 'Done' && !s.isNew) {
+      const { choice, dontAskAgain } = await api.askMarkDone(title(s).replace(/^"(.*)"$/s, '$1')) // the dialog adds its own quotes
+      if (dontAskAgain) changeSettings({ askDoneOnClose: false })
+      if (choice === 'cancel') return
+      if (choice === 'done') patch(id, { status: 'Done' })
+    }
     api.pty.close(id)
     spaces[id]?.shells.forEach((t) => api.pty.close(t))
     clearExited(id)
@@ -256,6 +263,13 @@ export function App() {
   }
   // Re-subscribed each render so handlers see current state.
   useEffect(() => api.onCommand((c) => commands[c]?.()))
+  useEffect(() =>
+    api.onQuickStart((i) => {
+      const q = settings?.quickStarts[i]
+      if (!q) return
+      void startSession(q.folder, q.prompt).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+    }),
+  )
   useEffect(() =>
     api.onSessionAction((action, id) => {
       if (action === 'resume') play(id)
@@ -381,7 +395,15 @@ export function App() {
         />
       )}
       {newOpen && (
-        <NewSessionDialog initialFolder={lastFolder() ?? api.home} recentFolders={recentFolders} onStart={startSession} onClose={() => setNewOpen(false)} />
+        <NewSessionDialog
+          initialFolder={lastFolder() ?? api.home}
+          recentFolders={recentFolders}
+          onStart={startSession}
+          onSaveQuickStart={(name, folder, prompt) =>
+            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt }] })
+          }
+          onClose={() => setNewOpen(false)}
+        />
       )}
       {settingsOpen && settings && <SettingsDialog settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
     </div>
