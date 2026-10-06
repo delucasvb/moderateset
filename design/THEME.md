@@ -9,7 +9,7 @@ Dark theme only. Values taken from `prototype.dc.html`; use these as CSS variabl
 | `--bg-sidebar` | `#141413` | Left session list |
 | `--bg-details` | `#181816` | Right details panel |
 | `--bg-tabbar` | `#1B1A18` | Terminal tab bar |
-| `--bg-tab-inactive` | `#242320` | Inactive terminal tab |
+| `--bg-tab-inactive` | `#2C2B28` | Inactive terminal tab |
 | `--bg-terminal` | `#0E0E0D` | Terminal area and active tab |
 | `--bg-row-selected` | `#2A2926` | Selected session row |
 | `--bg-input` | `#1F1E1C` | Inputs, selects, secondary buttons |
@@ -27,9 +27,9 @@ Dark theme only. Values taken from `prototype.dc.html`; use these as CSS variabl
 | Token | Hex | Used for |
 | --- | --- | --- |
 | `--text` | `#ECEAE4` | Primary text; also the fill of primary buttons (Play, Resume) with `--bg-sidebar` as their icon/text colour |
-| `--text-strong-muted` | `#CFCBC3` | Inactive tab labels |
+| `--text-strong-muted` | `#CFCBC3` | Inactive tab labels on hover |
 | `--text-label` | `#B5B1A9` | Field labels |
-| `--text-muted` | `#9A968E` | Meta lines, section headers |
+| `--text-muted` | `#9A968E` | Meta lines, section headers; inactive tab labels |
 | `--text-faint` | `#6E6B65` | Drag handles |
 
 ## Status and accents

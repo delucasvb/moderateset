@@ -1,6 +1,6 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
-import { Terminal as XTerm } from '@xterm/xterm'
+import { Terminal as XTerm, type ILink, type ILinkProvider } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
 import { api } from './format'
@@ -64,6 +64,42 @@ interface Props {
 }
 
 /** One terminal. Stays mounted while hidden so scrollback survives switching. Focuses itself when it starts. */
+const URL_RE = /https?:\/\/[^\s"'<>`]+[^\s"'<>`.,;:!?)\]}]/g
+
+/** ⌘-click opens a link in the default browser (main only lets http(s) through), as in Terminal and iTerm. */
+function openLink(e: MouseEvent, uri: string) {
+  if (e.metaKey && /^https?:\/\//.test(uri)) window.open(uri)
+}
+
+/**
+ * Plain URLs in the output, also when wrapped over several rows.
+ * ponytail: offsets assume one cell per character; a wide character (emoji, CJK) before a URL on the same line shifts its range.
+ */
+function urlLinks(term: XTerm, el: HTMLElement): ILinkProvider {
+  return {
+    provideLinks(y, done) {
+      const buf = term.buffer.active
+      let first = y - 1
+      while (first > 0 && buf.getLine(first)?.isWrapped) first--
+      let last = y - 1
+      while (buf.getLine(last + 1)?.isWrapped) last++
+      let text = ''
+      for (let i = first; i <= last; i++) text += buf.getLine(i)?.translateToString(false) ?? ''
+      const at = (i: number) => ({ x: (i % term.cols) + 1, y: first + Math.floor(i / term.cols) + 1 })
+      const links: ILink[] = [...text.matchAll(URL_RE)]
+        .map((m) => ({
+          range: { start: at(m.index), end: at(m.index + m[0].length - 1) },
+          text: m[0],
+          activate: openLink,
+          hover: () => (el.title = '⌘-click to open'),
+          leave: () => (el.title = ''),
+        }))
+        .filter((l) => l.range.start.y <= y && l.range.end.y >= y)
+      done(links.length ? links : undefined)
+    },
+  }
+}
+
 export function TerminalView({ id, active, font, fontSize, claude }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   // Options at creation time; font changes later go through the effect below.
@@ -80,7 +116,10 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
       scrollback: 10000,
       allowProposedApi: true, // the search add-on's match highlighting uses xterm's decoration API
       theme: { background: '#0E0E0D', foreground: '#ECEAE4', cursor: '#ECEAE4', selectionBackground: '#3A3935' },
+      // Links a program marks up itself (OSC 8), e.g. Claude Code's.
+      linkHandler: { activate: (e, uri) => openLink(e, uri) },
     })
+    term.registerLinkProvider(urlLinks(term, el))
     const fit = new FitAddon()
     term.loadAddon(fit)
     const search = new SearchAddon()
