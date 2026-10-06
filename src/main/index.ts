@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { defaultSettings, setupIpc } from './ipc'
 import { basename } from 'node:path'
-import { closeAll, runningCounts } from './pty'
+import { busy, closeAll } from './pty'
 
 import type { Command, QuickStart } from '../shared/types'
 
@@ -116,20 +116,25 @@ function createWindow(): void {
   win.on('enter-full-screen', () => win?.webContents.send('window:fullscreen', true))
   win.on('leave-full-screen', () => win?.webContents.send('window:fullscreen', false))
 
-  // Every way out (Cmd+Q, red button, Window › Close) closes this window first, so ask here.
+  // Every way out (Cmd+Q, red button, Window › Close) closes this window first, so ask here, and only
+  // when quitting would interrupt work: open tabs reopen and sessions resume at the next launch anyway.
   // Preventing the close also cancels a pending quit.
   let confirmed = false
   win.on('close', (e) => {
-    const { sessions, shells } = runningCounts()
-    if (confirmed || sessions + shells === 0) return
+    const { sessions, commands } = busy()
+    if (confirmed || sessions + commands.length === 0) return
     e.preventDefault()
+    const what = [
+      sessions ? `Claude is working in ${plural(sessions, 'session')}` : '',
+      commands.length ? `${[...new Set(commands)].join(', ')} ${commands.length === 1 ? 'is' : 'are'} running in ${plural(commands.length, 'shell')}` : '',
+    ]
     const answer = dialog.showMessageBoxSync(win!, {
       type: 'warning',
       buttons: ['Quit', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
-      message: `${[plural(sessions, 'session'), plural(shells, 'shell')].filter(Boolean).join(' and ')} ${sessions + shells === 1 ? 'is' : 'are'} running`,
-      detail: 'Quitting stops them. You can resume sessions later.',
+      message: what.filter(Boolean).join(', and '),
+      detail: `Quitting interrupts ${sessions + commands.length === 1 ? 'it' : 'them'}. Your tabs reopen next time and Claude sessions resume.`,
     })
     if (answer !== 0) return
     confirmed = true
@@ -163,6 +168,7 @@ void app.whenReady().then(async () => {
     exiting ??= (async () => {
       ipc.stopWatching()
       await closeAll()
+      await ipc.dropUnstarted()
       await ipc.flush()
     })().finally(() => app.exit(0))
   }

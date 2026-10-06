@@ -7,7 +7,7 @@ import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'ele
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { listSlashCommands } from './commands'
 import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
-import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
+import { cleanOpenTabs, cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
 import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
 
@@ -85,18 +85,28 @@ export async function setupIpc(
   await switchMetaFile(settings.metaFile, false)
 
   let savingSettings = Promise.resolve()
+  const saveSettings = () => {
+    const next = settings
+    savingSettings = savingSettings.then(() => writeJsonAtomic(settingsFile, next)).catch((e) => console.error('saving settings failed', e))
+    return savingSettings
+  }
   ipcMain.handle('settings:get', () => settings)
   ipcMain.handle('settings:set', async (_e, patch: unknown) => {
-    const next = cleanSettings({ ...settings, ...(patch && typeof patch === 'object' ? patch : {}) }, defaults, claudeDir)
+    // Open tabs have their own channel: a settings change never undoes them.
+    const { openTabs, activeTab } = settings
+    const next = cleanSettings({ ...settings, ...(patch && typeof patch === 'object' ? patch : {}), openTabs, activeTab }, defaults, claudeDir)
     const prev = settings
     settings = next
     if (next.metaFile !== prev.metaFile) await switchMetaFile(next.metaFile, true)
     if (next.historyDir !== prev.historyDir) await switchHistoryDir(next.historyDir)
-    savingSettings = savingSettings.then(() => writeJsonAtomic(settingsFile, next)).catch((e) => console.error('saving settings failed', e))
-    await savingSettings
+    await saveSettings()
     if (next.metaFile !== prev.metaFile || next.historyDir !== prev.historyDir) push()
     onSettings(settings)
     return settings
+  })
+  ipcMain.on('tabs:save', (_e, tabs: unknown, active: unknown) => {
+    settings = { ...settings, openTabs: cleanOpenTabs(tabs), activeTab: typeof active === 'string' ? active : undefined }
+    void saveSettings()
   })
   ipcMain.handle('commands:list', (_e, folder: unknown) =>
     listSlashCommands(typeof folder === 'string' && folder.trim() ? expandHome(folder.trim()) : undefined),
@@ -241,17 +251,21 @@ export async function setupIpc(
   ipcMain.on('pty:close', (_e, id: unknown) => {
     if (typeof id !== 'string') return
     closePty(id)
-    // A new session closed before its first prompt has nothing to resume: drop it.
-    // Rescan first, so a prompt written just now isn't lost to the watcher's debounce.
-    if (fresh.has(id))
-      void scanHistory(settings.historyDir, cache).then((h) => {
-        history = h
-        if (history.some((x) => x.id === id) || !fresh.delete(id)) return
-        delete meta[id]
-        scheduleSave()
-        push()
-      })
+    if (fresh.has(id)) void dropUnstarted([id])
   })
+
+  /**
+   * New sessions closed before their first prompt have nothing to resume: drop them.
+   * Rescan first, so a prompt written just now isn't lost to the watcher's debounce.
+   */
+  async function dropUnstarted(ids: string[]) {
+    history = await scanHistory(settings.historyDir, cache)
+    const gone = ids.filter((id) => !history.some((x) => x.id === id) && fresh.delete(id))
+    gone.forEach((id) => delete meta[id])
+    if (!gone.length) return
+    scheduleSave()
+    push()
+  }
 
   // By session id, never a raw path from the renderer. Resolves to an error message, or '' on success.
   ipcMain.handle('shell:openFolder', async (_e, id: unknown) => {
@@ -269,6 +283,8 @@ export async function setupIpc(
   })
 
   return {
+    /** Forget new sessions that never got a prompt. Call before quitting, once their terminals are closed. */
+    dropUnstarted: () => dropUnstarted([...fresh.keys()]),
     /** Write pending edits now. Call before quitting. */
     flush: () => Promise.all([flush(), savingSettings]),
     stopWatching: () => stopWatching(),
@@ -283,4 +299,5 @@ export const defaultSettings = (home: string, userData: string): Settings => ({
   hideDone: false,
   askDoneOnClose: true,
   quickStarts: [],
+  openTabs: [],
 })

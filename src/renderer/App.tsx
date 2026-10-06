@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Command, Meta, Session, Settings } from '../shared/types'
+import type { Command, Meta, OpenTab, Session, Settings } from '../shared/types'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
 import { api, cannotCopy, cannotResume, title } from './format'
@@ -56,9 +56,28 @@ export function App() {
   const shellCounter = useRef(0)
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
+  // Tabs open at the last quit reopen once, at launch. Until then nothing is saved over them.
+  const [restored, setRestored] = useState(false)
   useEffect(() => {
-    void api.listSessions().then(setSessions)
-    void api.getSettings().then(setSettings)
+    void Promise.all([api.listSessions(), api.getSettings()]).then(([all, st]) => {
+      setSessions(all)
+      setSettings(st)
+      const open = st.openTabs.filter((t) => {
+        const s = all.find((x) => x.id === t.id)
+        return s && !cannotResume(s)
+      })
+      setTabs(open.map((t) => t.id))
+      setSpaces(
+        Object.fromEntries(
+          open.map((t) => {
+            const shells = Array.from({ length: t.shells }, () => `${t.id}:shell:${++shellCounter.current}`)
+            return [t.id, { claude: t.claude, shells, activeShell: shells.at(-1), panelOpen: t.panelOpen }]
+          }),
+        ),
+      )
+      if (open.some((t) => t.id === st.activeTab)) setSelectedId(st.activeTab)
+      setRestored(true)
+    })
     return api.onSessions(setSessions)
   }, [])
   const changeSettings = (p: Partial<Settings>) => void api.setSettings(p).then(setSettings)
@@ -186,6 +205,16 @@ export function App() {
     if (target) focusTerm(target)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on switching tabs
   }, [activeTab])
+
+  // Remember the open tabs for the next launch. A tab whose Claude Code exited and has no shells isn't kept.
+  const openTabs = JSON.stringify(
+    tabs
+      .map((id) => ({ id, claude: isRunning(id), shells: spaces[id]?.shells.length ?? 0, panelOpen: spaces[id]?.panelOpen ?? true }))
+      .filter((t) => t.claude || t.shells),
+  )
+  useEffect(() => {
+    if (restored) api.saveOpenTabs(JSON.parse(openTabs) as OpenTab[], activeTab)
+  }, [restored, openTabs, activeTab])
 
   const cycleShell = (step: number) => {
     const sp = activeSpace

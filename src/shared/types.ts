@@ -72,6 +72,18 @@ export interface Settings {
   /** Ask "Mark as Done?" when closing a session's tab. */
   askDoneOnClose: boolean
   quickStarts: QuickStart[]
+  /** Tabs open at quit, reopened at launch. Saved by the app, not edited in the dialog. */
+  openTabs: OpenTab[]
+  /** Session of the selected tab at quit. */
+  activeTab?: string
+}
+
+/** A tab to reopen: its session, whether Claude Code ran in it, how many shells it had. */
+export interface OpenTab {
+  id: string
+  claude: boolean
+  shells: number
+  panelOpen: boolean
 }
 
 /** A slash command for prompt autocomplete. */
@@ -116,6 +128,8 @@ export interface Api {
   /** Puts the resume command on the clipboard and returns it; undefined if refused (e.g. running). */
   copyResume(id: string): Promise<string | undefined>
   getSettings(): Promise<Settings>
+  /** Remember the open tabs, to reopen them at the next launch. */
+  saveOpenTabs(tabs: OpenTab[], active?: string): void
   /** Applies at once (rescans history, reloads metadata) and returns the stored result. */
   setSettings(patch: Partial<Settings>): Promise<Settings>
   /** Native folder picker; undefined when cancelled. */

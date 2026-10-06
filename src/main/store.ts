@@ -1,7 +1,7 @@
 // sessions.json: the user's own metadata, keyed by session id. Only edited fields are stored.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { HistoryInfo, Meta, QuickStart, Session, Settings } from '../shared/types'
+import type { HistoryInfo, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { sortSessions } from '../shared/order'
 
@@ -59,7 +59,19 @@ export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: strin
     hideDone: typeof o.hideDone === 'boolean' ? o.hideDone : defaults.hideDone,
     askDoneOnClose: typeof o.askDoneOnClose === 'boolean' ? o.askDoneOnClose : defaults.askDoneOnClose,
     quickStarts: Array.isArray(o.quickStarts) ? o.quickStarts.flatMap(cleanQuickStart).slice(0, 30) : defaults.quickStarts,
+    openTabs: cleanOpenTabs(o.openTabs),
+    activeTab: typeof o.activeTab === 'string' ? o.activeTab : undefined,
   }
+}
+
+export function cleanOpenTabs(t: unknown): OpenTab[] {
+  if (!Array.isArray(t)) return []
+  return t.slice(0, 100).flatMap((x: unknown) => {
+    const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
+    if (typeof o.id !== 'string') return []
+    const shells = typeof o.shells === 'number' ? Math.max(0, Math.min(20, Math.floor(o.shells))) : 0
+    return [{ id: o.id, claude: o.claude === true, shells, panelOpen: o.panelOpen !== false }]
+  })
 }
 
 function cleanQuickStart(q: unknown): QuickStart[] {

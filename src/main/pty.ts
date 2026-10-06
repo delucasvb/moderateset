@@ -1,9 +1,12 @@
 // Terminal processes, keyed by terminal id: the session id for its Claude Code process,
 // `<session id>:shell:<n>` for a plain shell in the session's folder.
 import { spawn, type IPty } from 'node-pty'
+import { basename } from 'node:path'
 import { shellQuote } from '../shared/resume'
 
 const ptys = new Map<string, IPty>()
+/** When each terminal last printed something. */
+const lastOutput = new Map<string, number>()
 
 /** Matches a shell terminal id and captures its session id. */
 export const SHELL_TERM = /^(.+):shell:\d+$/
@@ -46,7 +49,10 @@ export function openPty(
   const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec claude ${claude}`]
   const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
   ptys.set(termId, p)
-  p.onData((d) => on.data(termId, d))
+  p.onData((d) => {
+    lastOutput.set(termId, Date.now())
+    on.data(termId, d)
+  })
   p.onExit(({ exitCode }) => {
     if (ptys.get(termId) !== p) return // closed by us; a new one may already run
     ptys.delete(termId)
@@ -68,6 +74,7 @@ export function closePty(id: string) {
   const p = ptys.get(id)
   if (!p) return
   ptys.delete(id)
+  lastOutput.delete(id)
   const done = new Promise<void>((resolve) => p.onExit(() => resolve()))
   dying.add(done)
   void done.then(() => dying.delete(done))
@@ -77,9 +84,21 @@ export function closePty(id: string) {
 /** Whether the session's Claude Code process runs. Shells don't count. */
 export const isRunning = (sessionId: string) => ptys.has(sessionId)
 
-export function runningCounts() {
-  const shells = [...ptys.keys()].filter((k) => SHELL_TERM.test(k)).length
-  return { sessions: ptys.size - shells, shells }
+/** Claude Code redraws its spinner and timer at least every second while it works. */
+const QUIET_MS = 3000
+/** A shell at its prompt: the foreground process is the shell itself. */
+const SHELLS = /^-?(zsh|bash|sh|fish|dash|ksh|tcsh|csh|nu)$/
+
+/**
+ * Terminals that quitting would interrupt: Claude Code sessions that printed something just now
+ * (so are likely working), and shells running a command (shown by its name, e.g. "npm").
+ */
+export function busy() {
+  const idle = (name: string) => SHELLS.test(name) || name.replace(/^-/, '') === basename(process.env.SHELL || 'zsh')
+  const sessions = [...ptys.keys()].filter((id) => !SHELL_TERM.test(id) && Date.now() - (lastOutput.get(id) ?? 0) < QUIET_MS).length
+  // ponytail: foreground process name; a shell's own background jobs don't count.
+  const commands = [...ptys].filter(([id, p]) => SHELL_TERM.test(id) && !idle(p.process)).map(([, p]) => p.process)
+  return { sessions, commands }
 }
 
 /**

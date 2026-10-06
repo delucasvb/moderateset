@@ -64,7 +64,7 @@ test('merge order: pinned first; unordered (newest first) above ordered', () => 
   expect(merge(history, meta, () => true).map((s) => s.id)).toEqual(['p', 'new', 'mid', 'old', 'o2', 'o1'])
 })
 
-const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false, askDoneOnClose: true, quickStarts: [] }
+const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false, askDoneOnClose: true, quickStarts: [], openTabs: [] }
 
 test('cleanSettings: keeps valid values, falls back on bad ones', () => {
   expect(cleanSettings({ historyDir: '/x/', terminalFontSize: 15.4, hideDone: true, junk: 1 }, DEF, '/h/.claude')).toEqual({ ...DEF, historyDir: '/x', terminalFontSize: 15, hideDone: true })

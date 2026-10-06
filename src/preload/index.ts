@@ -23,6 +23,7 @@ const api: Api = {
   newSession: (cwd, prompt) => ipcRenderer.invoke('session:new', cwd, prompt),
   listDirs: (partial) => ipcRenderer.invoke('fs:listDirs', partial),
   getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveOpenTabs: (tabs, active) => ipcRenderer.send('tabs:save', tabs, active),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   pickFolder: (title, defaultPath) => ipcRenderer.invoke('dialog:pickFolder', title, defaultPath),
   onCommand: (cb) => listen<[Command]>('command', cb),

@@ -84,7 +84,7 @@ Two sources, merged by session ID: Claude Code's history (read-only) and my own 
 | `notes` | Me | Markdown: where we are, what to ask next |
 | `links` | Me | Empty for now; reserved for tasks (see Future-proofing) |
 
-Open tabs and whether a session is running are runtime state only: they live in memory and are not saved.
+Whether a session is running is runtime state only. The open tabs are saved in settings.json (each tab's session, whether Claude Code ran in it, its number of shells, whether the shell panel was open, and the selected tab), so they reopen at the next launch.
 
 **Settings**
 
@@ -120,7 +120,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 - **Centre — terminal tabs:** one tab per open session, running Claude Code, optionally with shells: a resizable, collapsible panel below Claude holds plain shells (the user's login shell) in the session's folder, one sub-tab each. Closing a shell (its ×, `exit`, or Cmd+W while it has focus) ends only that shell; closing the session tab ends Claude and its shells. New shells get focus. Closing a tab ends that process; the session stays in the list and can be resumed. If Claude Code exits by itself, the tab stays open with an "exited" line until closed, and the session no longer counts as running.
 - **Right — details panel:** editable name, description, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. The selected session drives all three panes: selecting a row shows its tab if it is open, or a "not open" placeholder with Resume in the centre; selecting a tab selects its row.
 - **Empty state:** "No sessions found in \~/.claude/projects" with a button to pick another location. With no tabs open, the centre shows "Press Play on a session to start".
-- **Quitting** with running sessions asks for confirmation, since it stops them.
+- **Quitting** is seamless: the open tabs reopen at the next launch, Claude Code sessions resume (`--resume`), and each tab gets back its shells (fresh, in the session's folder) and its selected state. A tab whose Claude Code had exited comes back only for its shells. The app asks for confirmation only when quitting would interrupt work: a Claude Code session that printed output in the last 3 seconds (likely working), or a shell that runs a command (its foreground process isn't the shell). New sessions that never got a prompt are dropped at quit.
 
 **Settings dialog**
 
