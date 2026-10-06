@@ -4,7 +4,7 @@ import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
-import { scanHistory, watchHistory, type HistoryCache } from './history'
+import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
 import { cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
@@ -101,6 +101,8 @@ export async function setupIpc(settingsFile: string, defaults: Settings, win: ()
   })
 
   ipcMain.handle('sessions:list', list)
+  // Read-only: the conversation of one session, for in-session search.
+  ipcMain.handle('history:transcript', (_e, id: unknown) => (typeof id === 'string' ? readTranscript(settings.historyDir, id) : []))
   ipcMain.handle('meta:update', (_e, id: unknown, patch: unknown) => {
     if (typeof id !== 'string') return
     meta[id] = { ...meta[id], ...cleanPatch(patch) }

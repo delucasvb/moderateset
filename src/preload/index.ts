@@ -19,6 +19,7 @@ const api: Api = {
   reorder: (ids) => ipcRenderer.invoke('sessions:reorder', ids),
   copyResume: (id) => ipcRenderer.invoke('copy:resume', id),
   openFolder: (id) => ipcRenderer.invoke('shell:openFolder', id),
+  transcript: (id) => ipcRenderer.invoke('history:transcript', id),
   newSession: (cwd, prompt) => ipcRenderer.invoke('session:new', cwd, prompt),
   listDirs: (partial) => ipcRenderer.invoke('fs:listDirs', partial),
   getSettings: () => ipcRenderer.invoke('settings:get'),

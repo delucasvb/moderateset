@@ -144,7 +144,8 @@ Every action works from both the list row and the detail pane, and from the keyb
 | Switch shell | Next / previous shell | Cmd+Option+] / [ |
 | Switch tab | Next / previous terminal tab | Cmd+Shift+\] / \[ |
 | Toggle details | Shows or hides the right panel | Cmd+I |
-| Search | Filters the list as you type; fuzzy match | Cmd+F |
+| Search | Filters the list as you type; fuzzy match. With focus in a terminal, Cmd+F instead opens that terminal's find bar | Cmd+F |
+| Find in session | Find bar over the focused terminal: match case, whole word and regex toggles; Enter/⇧Enter or ⌘G/⇧⌘G for next/previous; Esc closes. Scope **Screen**: the terminal's screen and scrollback, matches highlighted. Scope **Transcript** (Claude terminals only): the whole conversation from Claude Code's history, your prompts and its replies (no tool calls), listed with snippets; a result opens the full message with Copy | Cmd+F |
 | Pin / unpin | Moves the session to or from the pinned group | Cmd+P |
 | Reorder | Drag by the handle; order is saved immediately | — |
 | Row menu | Right-click a row: Resume (disabled while running), Copy Resume Command, Pin/Unpin; then a separate Status group: Mark as In Progress / Parked / Done (current one checked) | — |

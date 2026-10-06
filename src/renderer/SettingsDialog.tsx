@@ -13,7 +13,9 @@ const dirOf = (file: string) => file.slice(0, file.lastIndexOf('/')) || '/'
 /** Changes apply and save at once, like the details panel. */
 export function SettingsDialog({ settings: s, onChange, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => ref.current?.showModal(), [])
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
 
   const pickHistory = async () => {
     const dir = await api.pickFolder('Claude Code history folder', s.historyDir)

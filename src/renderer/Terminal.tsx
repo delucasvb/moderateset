@@ -1,10 +1,11 @@
 import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
 import { api } from './format'
 
-const terms = new Map<string, { term: XTerm; fit: FitAddon }>()
+const terms = new Map<string, { term: XTerm; fit: FitAddon; search: SearchAddon }>()
 
 // One subscription for all tabs; output goes to the matching terminal.
 api.pty.onData((id, data) => terms.get(id)?.term.write(data))
@@ -14,6 +15,37 @@ export const writeNote = (id: string, text: string) => terms.get(id)?.term.write
 
 /** Give a terminal keyboard focus (after it becomes visible). */
 export const focusTerm = (id: string) => requestAnimationFrame(() => terms.get(id)?.term.focus())
+
+// Find highlights: dim amber for matches, Parked orange for the current one.
+const FIND_COLORS = {
+  matchBackground: '#4A3B22',
+  activeMatchBackground: '#B07A30',
+  activeMatchBorder: '#E0A050', // the selection paints over the background; the border stays visible
+  matchOverviewRuler: '#8A6A35',
+  activeMatchColorOverviewRuler: '#E0A050',
+}
+
+/** Find in a terminal's screen and scrollback. Returns whether anything matched. */
+export function findInTerm(id: string, query: string, o: Omit<ISearchOptions, 'decorations'>, back = false): boolean {
+  const s = terms.get(id)?.search
+  if (!s) return false
+  if (!query) {
+    s.clearDecorations()
+    return false
+  }
+  const opts = { ...o, decorations: FIND_COLORS }
+  return back ? s.findPrevious(query, opts) : s.findNext(query, opts)
+}
+
+/** Match counts as the search changes. resultIndex is -1 past the highlight limit (1000). */
+export const onFindResults = (id: string, cb: (index: number, count: number) => void) =>
+  terms.get(id)?.search.onDidChangeResults((r) => cb(r.resultIndex, r.resultCount))
+
+export function clearFind(id: string) {
+  const t = terms.get(id)
+  t?.search.clearDecorations()
+  t?.term.clearSelection()
+}
 
 /** Resume again in an existing tab after the process ended. */
 export function restart(id: string) {
@@ -46,10 +78,13 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: 10000,
+      allowProposedApi: true, // the search add-on's match highlighting uses xterm's decoration API
       theme: { background: '#0E0E0D', foreground: '#ECEAE4', cursor: '#ECEAE4', selectionBackground: '#3A3935' },
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
+    const search = new SearchAddon()
+    term.loadAddon(search)
     // Shift+Enter inserts a newline in Claude Code instead of sending the prompt (same as its /terminal-setup).
     term.attachCustomKeyEventHandler((e) => {
       if (claude && e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -67,7 +102,7 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
       if (disposed) return
       term.open(el)
       fit.fit()
-      terms.set(id, { term, fit })
+      terms.set(id, { term, fit, search })
       term.focus()
       void api.pty.open(id, term.cols, term.rows) // no-op if already running (e.g. React StrictMode remount)
     })

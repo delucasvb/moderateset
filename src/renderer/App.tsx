@@ -200,6 +200,26 @@ export function App() {
     return true
   }
   const [newOpen, setNewOpen] = useState(false)
+  // Terminal whose find bar is open (Cmd+F with focus in a terminal).
+  const [findTerm, setFindTerm] = useState<string>()
+  // A find bar belongs to one terminal: switching sessions closes it.
+  const [findTab, setFindTab] = useState(activeTab)
+  if (findTab !== activeTab) {
+    setFindTab(activeTab)
+    if (findTerm) setFindTerm(undefined)
+  }
+  const closeFind = () => {
+    if (findTerm) focusTerm(findTerm)
+    setFindTerm(undefined)
+  }
+  /** Cmd+F: find in the focused terminal, else focus the sessions search. */
+  const openFind = () => {
+    const el = document.activeElement
+    if (el?.closest('.find-bar')) return // the bar handles Cmd+F itself (selects its text)
+    const termId = (el?.closest('[data-term-id]') as HTMLElement | null)?.dataset.termId
+    if (termId && activeTab && (termId === activeTab || spaces[activeTab]?.shells.includes(termId))) setFindTerm(termId)
+    else searchRef.current?.select()
+  }
   // Folders of existing sessions, most recently active first: suggestions in the new-session dialog.
   const recentFolders = [...new Set([...sessions].sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '')).flatMap((s) => (s.cwd ? [s.cwd] : [])))]
   const commands: Record<Command, () => void> = {
@@ -215,7 +235,7 @@ export function App() {
     nextTab: () => cycleTab(1),
     prevTab: () => cycleTab(-1),
     toggleDetails: () => setDetailsOpen((o) => !o),
-    search: () => searchRef.current?.select(),
+    search: openFind,
     settings: () => setSettingsOpen(true),
     newShell: () => selected && newShell(selected.id),
     // Like VS Code: with no shells yet, this opens one.
@@ -251,6 +271,11 @@ export function App() {
       if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
         return setNewOpen(true)
+      }
+      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (document.activeElement?.closest('.find-bar')) return
+        e.preventDefault()
+        return openFind()
       }
       if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return
       const el = document.activeElement as HTMLElement | null
@@ -332,6 +357,8 @@ export function App() {
                 onNewShell={() => newShell(id)}
                 onSelectShell={(t) => selectShell(id, t)}
                 onCloseShell={(t) => closeShell(id, t)}
+                find={findTerm}
+                onCloseFind={closeFind}
                 onTogglePanel={() => {
                   const open = !sp.panelOpen
                   updateSpace(id, (x) => ({ ...x, panelOpen: open }))

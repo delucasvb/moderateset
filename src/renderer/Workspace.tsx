@@ -3,6 +3,7 @@ import type { Session } from '../shared/types'
 import { api, cannotResume, title } from './format'
 import { CloseIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
+import { FindBar } from './FindBar'
 import { TerminalView } from './Terminal'
 
 const SHELL_HEIGHT = 'shellHeight'
@@ -26,6 +27,9 @@ interface Props {
   onSelectShell: (id: string) => void
   onCloseShell: (id: string) => void
   onTogglePanel: () => void
+  /** Terminal with its find bar open, if any. */
+  find?: string
+  onCloseFind: () => void
 }
 
 /** Claude Code on top; below it, when shells exist, a resizable panel with one sub-tab per shell. */
@@ -38,7 +42,10 @@ export function Workspace(p: Props) {
     <div className="workspace" ref={ref} hidden={!p.visible}>
       <div className="claude-area">
         {claude ? (
-          <TerminalView id={p.session.id} active={p.visible} font={p.font} fontSize={p.fontSize} claude />
+          <>
+            <TerminalView id={p.session.id} active={p.visible} font={p.font} fontSize={p.fontSize} claude />
+            {p.find === p.session.id && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}
+          </>
         ) : (
           <NotOpen session={p.session} onPlay={p.onPlay} />
         )}
@@ -82,6 +89,7 @@ export function Workspace(p: Props) {
               {shells.map((id) => (
                 <TerminalView key={id} id={id} active={p.visible && panelOpen && id === activeShell} font={p.font} fontSize={p.fontSize} claude={false} />
               ))}
+              {p.find && shells.includes(p.find) && <FindBar key={p.find} termId={p.find} onClose={p.onCloseFind} />}
             </div>
           </div>
         </>

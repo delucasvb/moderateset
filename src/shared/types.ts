@@ -36,6 +36,13 @@ export interface HistoryInfo {
   messageCount: number
 }
 
+/** One message of a session's conversation: a prompt you typed or Claude's reply text. */
+export interface TranscriptEntry {
+  role: 'user' | 'assistant'
+  text: string
+  timestamp?: string
+}
+
 /** Merged view: user metadata plus facts read from Claude Code history. */
 export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
   id: string
@@ -82,6 +89,8 @@ export interface Api {
   newSession(cwd: string, prompt?: string): Promise<string | undefined>
   /** Subfolders for autocomplete: of `partial` if it ends in /, else siblings starting with its last part. */
   listDirs(partial: string): Promise<string[]>
+  /** The session's conversation (prompts and replies, no tool calls). Empty before its first prompt. */
+  transcript(id: string): Promise<TranscriptEntry[]>
   /** Show the session's folder in Finder. */
   openFolder(id: string): Promise<void>
   /** Puts the resume command on the clipboard and returns it; undefined if refused (e.g. running). */

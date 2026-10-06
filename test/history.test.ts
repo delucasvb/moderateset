@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
-import { parseSession, scanHistory, watchHistory, type HistoryCache } from '../src/main/history'
+import { parseSession, parseTranscript, readTranscript, scanHistory, watchHistory, type HistoryCache } from '../src/main/history'
 
 const FIX = join(import.meta.dirname, 'fixtures/projects')
 const DEMO = join(FIX, '-Users-alex-repos-demo')
@@ -72,4 +72,32 @@ test('watch: a new session file triggers a change', async () => {
   await new Promise((r) => setTimeout(r, 100)) // let FSEvents start
   writeFileSync(join(tmp, '-Users-alex-notes', '55555555-5555-4555-8555-555555555555.jsonl'), '{}\n')
   await changed
+})
+
+test('transcript: prompts and reply text only, reply lines merged, tool calls left out', () => {
+  const t = parseTranscript(readFileSync(join(DEMO, `${ID1}.jsonl`), 'utf8'))
+  expect(t.map((e) => [e.role, e.text])).toEqual([
+    ['user', 'Split config/app.yaml into one file per service'],
+    ['assistant', 'Sure.'], // its tool_use line is dropped
+    ['user', 'Now add tests'],
+  ])
+  expect(t[0].timestamp).toBe('2026-09-20T10:00:05.000Z')
+})
+
+test('transcript: keeps newlines, skips images, merges multi-line replies', () => {
+  const lines = [
+    { type: 'user', message: { content: [{ type: 'text', text: 'line one\nline two' }, { type: 'image' }] } },
+    { type: 'assistant', message: { id: 'm1', content: [{ type: 'thinking', thinking: 'hmm' }] } },
+    { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Part A' }] } },
+    { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Part B' }] } },
+    { type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'Next reply' }] } },
+    { type: 'user', isSidechain: true, message: { content: 'subagent' } },
+  ]
+  expect(parseTranscript(lines.map((l) => JSON.stringify(l)).join('\n')).map((e) => e.text)).toEqual(['line one\nline two', 'Part A\n\nPart B', 'Next reply'])
+})
+
+test('transcript by id: found across project folders; unknown or unsafe ids give nothing', async () => {
+  expect((await readTranscript(FIX, ID2)).map((e) => e.role)).toEqual(['user', 'assistant'])
+  expect(await readTranscript(FIX, '55555555-5555-4555-8555-555555555555')).toEqual([])
+  expect(await readTranscript(FIX, '../../etc/passwd')).toEqual([])
 })

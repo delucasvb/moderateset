@@ -3,7 +3,7 @@
 import { watch } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { HistoryInfo } from '../../shared/types'
+import type { HistoryInfo, TranscriptEntry } from '../../shared/types'
 
 // The id goes into a shell command unquoted, so only accept real UUIDs.
 const SESSION_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i
@@ -24,20 +24,31 @@ interface Line {
   message?: { id?: string; content?: unknown }
 }
 
-/** Text the user typed in this line, or undefined for meta lines, tool results and command wrappers. */
-function typedText(o: Line): string | undefined {
+/** Text the user typed in this line, in full, or undefined for meta lines, tool results and command wrappers. */
+function typedFull(o: Line): string | undefined {
   if (o.isMeta || (o.origin?.kind && o.origin.kind !== 'human')) return
-  const c = o.message?.content
-  const blocks: { type?: string; text?: unknown }[] =
-    typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []
+  const blocks = contentBlocks(o)
   if (blocks.some((b) => b?.type === 'tool_result')) return
+  return joinText(blocks.filter((b) => !(typeof b.text === 'string' && WRAPPER.test(b.text.trim()))))
+}
+
+/** Typed text on one line, capped: for titles and search. */
+function typedText(o: Line): string | undefined {
+  return typedFull(o)?.replace(/\s+/g, ' ').slice(0, MAX_PROMPT)
+}
+
+function contentBlocks(o: Line): { type?: string; text?: unknown }[] {
+  const c = o.message?.content
+  return typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []
+}
+
+/** The text blocks only (no images, tool calls or thinking), joined by blank lines. */
+function joinText(blocks: { type?: string; text?: unknown }[]): string | undefined {
   const text = blocks
     .map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text.trim() : ''))
-    .filter((t) => t && !WRAPPER.test(t))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text ? text.slice(0, MAX_PROMPT) : undefined
+    .filter(Boolean)
+    .join('\n\n')
+  return text || undefined
 }
 
 /** Parse one session file. Returns undefined for sessions without a typed prompt. */
@@ -85,6 +96,51 @@ export function parseSession(id: string, text: string): HistoryInfo | undefined 
     lastActiveAt: new Date(max).toISOString(),
     messageCount: prompts + replies.size,
   }
+}
+
+/**
+ * The conversation in one session file: your prompts and Claude's replies, in file order.
+ * Tool calls, tool results, thinking and injected text are left out.
+ */
+export function parseTranscript(text: string): TranscriptEntry[] {
+  const out: TranscriptEntry[] = []
+  let lastReply: string | undefined // message.id of the reply the previous entry belongs to
+  for (const raw of text.split('\n')) {
+    let o: Line
+    try {
+      o = JSON.parse(raw)
+    } catch {
+      continue
+    }
+    if (!o || typeof o !== 'object' || o.isSidechain) continue
+    if (o.type === 'user') {
+      const t = typedFull(o)
+      if (!t) continue
+      out.push({ role: 'user', text: t, timestamp: o.timestamp })
+      lastReply = undefined
+    } else if (o.type === 'assistant') {
+      const t = joinText(contentBlocks(o))
+      if (!t) continue
+      // One reply is split over several lines that share message.id: merge their text.
+      const id = o.message?.id
+      const prev = out.at(-1)
+      if (id && id === lastReply && prev?.role === 'assistant') prev.text += '\n\n' + t
+      else out.push({ role: 'assistant', text: t, timestamp: o.timestamp })
+      lastReply = id
+    }
+  }
+  return out
+}
+
+/** The transcript of one session, by id. Empty if the id isn't a session file under dir. */
+export async function readTranscript(dir: string, id: string): Promise<TranscriptEntry[]> {
+  if (!SESSION_FILE.test(`${id}.jsonl`)) return []
+  for (const p of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (!p.isDirectory()) continue
+    const text = await readFile(join(dir, p.name, `${id}.jsonl`), 'utf8').catch(() => undefined)
+    if (text !== undefined) return parseTranscript(text)
+  }
+  return []
 }
 
 export type HistoryCache = Map<string, { mtimeMs: number; size: number; info?: HistoryInfo }>
