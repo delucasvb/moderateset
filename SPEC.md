@@ -144,7 +144,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 | New shell | Opens a shell in the selected session's folder, in the panel below Claude | Cmd+T |
 | Toggle shell panel | Shows or hides the shell panel (opens a shell if there is none) | Ctrl+` |
 | Switch shell | Next / previous shell | Cmd+Option+] / [ |
-| Switch tab | Next / previous terminal tab | Cmd+Shift+\] / \[ |
+| Switch tab | Next / previous terminal tab | Cmd+Shift+\] / \[, or Ctrl+Tab (next only) |
 | Toggle details | Shows or hides the right panel | Cmd+I |
 | Search | Filters the list as you type; fuzzy match. With focus in a terminal, Cmd+F instead opens that terminal's find bar | Cmd+F |
 | Find in session | Find bar over the focused terminal: match case, whole word and regex toggles; Enter/⇧Enter or ⌘G/⇧⌘G for next/previous; Esc closes. Scope **Screen**: the terminal's screen and scrollback, matches highlighted. Scope **Transcript** (Claude terminals only): the whole conversation from Claude Code's history, your prompts and its replies (no tool calls), listed with snippets; a result opens the full message with Copy | Cmd+F |

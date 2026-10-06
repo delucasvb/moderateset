@@ -278,6 +278,17 @@ export function App() {
       else if (action === 'shell') newShell(id)
     }),
   )
+  // Ctrl+Tab: next session tab, wrapping around. Capture phase, because a focused terminal would swallow it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return
+      e.preventDefault()
+      e.stopPropagation()
+      cycleTab(1)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
   // Enter plays the focused row (or the selected one when nothing has focus). Buttons and inputs keep their own Enter.
   // Cmd+N is handled here too, not only by the menu, so it works wherever focus is (terminal included).
   useEffect(() => {
