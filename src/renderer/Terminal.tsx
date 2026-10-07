@@ -4,6 +4,7 @@ import { Terminal as XTerm, type ILink, type ILinkProvider } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
 import { api } from './format'
+import { remapKey } from './keys'
 
 const terms = new Map<string, { term: XTerm; fit: FitAddon; search: SearchAddon }>()
 
@@ -142,13 +143,11 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
     term.loadAddon(fit)
     const search = new SearchAddon()
     term.loadAddon(search)
-    // Shift+Enter inserts a newline in Claude Code instead of sending the prompt (same as its /terminal-setup).
     term.attachCustomKeyEventHandler((e) => {
-      if (claude && e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (e.type === 'keydown') api.pty.write(id, '\x1b\r')
-        return false
-      }
-      return true
+      const seq = remapKey(e, claude)
+      if (seq === undefined) return true
+      if (e.type === 'keydown') api.pty.write(id, seq)
+      return false
     })
     term.onData((d) => api.pty.write(id, d))
     term.onResize(({ cols, rows }) => api.pty.resize(id, cols, rows))

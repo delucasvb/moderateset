@@ -141,6 +141,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 | Play | Opens a terminal tab in the app and resumes the session. Disabled while the session runs (selecting its row already shows its tab) | Enter, or double-click the row |
 | Copy | Copies the resume command to the clipboard, shows "Copied". Disabled while the session is open in a tab, to avoid a duplicate resume | Cmd+Shift+C |
 | Copy / paste in a terminal | Cmd+C / Cmd+V, or right-click › Copy / Paste. When a program takes the mouse (Claude Code does), Option-drag selects. A program can also put text on the clipboard itself (OSC 52, e.g. Claude Code copying its own selection); reading the clipboard that way is refused | Cmd+C, Cmd+V |
+| Word left / right in a shell | Option+← / Option+→ send ESC b / ESC f, as Terminal.app does; Claude Code gets xterm's own codes, which it reads | Option+←/→ |
 | Open link | ⌘-click a URL in a terminal (plain text or a program's own hyperlink) opens it in the default browser; http and https only | ⌘-click |
 | Close tab | Ends that Claude Code process and its shells; the session stays in the list. First asks "Is it done?" (Mark as Done / Keep Status / Cancel, with Don't ask again; also a Settings option) unless it's already Done or brand new. With focus in a shell, closes only that shell | Cmd+W |
 | New shell | Opens a shell in the selected session's folder, in the panel below Claude | Cmd+T |
