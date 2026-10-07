@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { cleanPatch, cleanSettings, loadMeta, merge, saveMeta } from '../src/main/store'
+import { cleanPatch, cleanSettings, patchSettings, loadMeta, merge, saveMeta } from '../src/main/store'
 import type { HistoryInfo } from '../src/shared/types'
 
 let dir: string
@@ -98,4 +98,25 @@ test('cleanSettings: quick starts keep valid entries only', () => {
     { id: 'b', name: '/repo', prompt: '', folder: '/repo' }, // nameless: named after its folder
   ])
   expect(qs.askDoneOnClose).toBe(false)
+})
+
+test('cleanSettings: open tabs keep valid entries, with sane shell counts', () => {
+  const s = cleanSettings(
+    { openTabs: [{ id: 'a', claude: true, shells: 2, panelOpen: false }, { id: 'b', shells: 99.7 }, { claude: true }, 'junk', { id: 'c', shells: -3, claude: 'yes' }], activeTab: 'a' },
+    DEF,
+    '/h/.claude',
+  )
+  expect(s.openTabs).toEqual([
+    { id: 'a', claude: true, shells: 2, panelOpen: false },
+    { id: 'b', claude: false, shells: 20, panelOpen: true },
+    { id: 'c', claude: false, shells: 0, panelOpen: true },
+  ])
+  expect(s.activeTab).toBe('a')
+  expect(cleanSettings({ openTabs: 'nope', activeTab: 3 }, DEF, '/h/.claude')).toMatchObject({ openTabs: [], activeTab: undefined })
+})
+
+test('patchSettings: a change from the dialog never touches the open tabs', () => {
+  const cur = { ...DEF, openTabs: [{ id: 'a', claude: true, shells: 1, panelOpen: true }], activeTab: 'a' }
+  const next = patchSettings(cur, { hideDone: true, openTabs: [], activeTab: 'x' }, DEF, '/h/.claude')
+  expect(next).toEqual({ ...cur, hideDone: true })
 })

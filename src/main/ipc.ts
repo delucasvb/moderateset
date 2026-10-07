@@ -7,7 +7,7 @@ import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'ele
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { listSlashCommands } from './commands'
 import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
-import { cleanOpenTabs, cleanPatch, cleanSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
+import { cleanOpenTabs, cleanPatch, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
 import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
 
@@ -92,9 +92,7 @@ export async function setupIpc(
   }
   ipcMain.handle('settings:get', () => settings)
   ipcMain.handle('settings:set', async (_e, patch: unknown) => {
-    // Open tabs have their own channel: a settings change never undoes them.
-    const { openTabs, activeTab } = settings
-    const next = cleanSettings({ ...settings, ...(patch && typeof patch === 'object' ? patch : {}), openTabs, activeTab }, defaults, claudeDir)
+    const next = patchSettings(settings, patch, defaults, claudeDir)
     const prev = settings
     settings = next
     if (next.metaFile !== prev.metaFile) await switchMetaFile(next.metaFile, true)

@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
 import { api } from './format'
 import { remapKey } from './keys'
+import { decodeOsc52, findUrls } from './termText'
 
 const terms = new Map<string, { term: XTerm; fit: FitAddon; search: SearchAddon }>()
 
@@ -65,17 +66,12 @@ interface Props {
 }
 
 /** One terminal. Stays mounted while hidden so scrollback survives switching. Focuses itself when it starts. */
-const URL_RE = /https?:\/\/[^\s"'<>`]+[^\s"'<>`.,;:!?)\]}]/g
-
 /** ⌘-click opens a link in the default browser (main only lets http(s) through), as in Terminal and iTerm. */
 function openLink(e: MouseEvent, uri: string) {
   if (e.metaKey && /^https?:\/\//.test(uri)) window.open(uri)
 }
 
-/**
- * Plain URLs in the output, also when wrapped over several rows.
- * ponytail: offsets assume one cell per character; a wide character (emoji, CJK) before a URL on the same line shifts its range.
- */
+/** Plain URLs in the output, also when wrapped over several rows. */
 function urlLinks(term: XTerm, el: HTMLElement): ILinkProvider {
   return {
     provideLinks(y, done) {
@@ -84,13 +80,11 @@ function urlLinks(term: XTerm, el: HTMLElement): ILinkProvider {
       while (first > 0 && buf.getLine(first)?.isWrapped) first--
       let last = y - 1
       while (buf.getLine(last + 1)?.isWrapped) last++
-      let text = ''
-      for (let i = first; i <= last; i++) text += buf.getLine(i)?.translateToString(false) ?? ''
-      const at = (i: number) => ({ x: (i % term.cols) + 1, y: first + Math.floor(i / term.cols) + 1 })
-      const links: ILink[] = [...text.matchAll(URL_RE)]
-        .map((m) => ({
-          range: { start: at(m.index), end: at(m.index + m[0].length - 1) },
-          text: m[0],
+      const rows = Array.from({ length: last - first + 1 }, (_, i) => buf.getLine(first + i)?.translateToString(false) ?? '')
+      const links: ILink[] = findUrls(rows, term.cols, first + 1)
+        .map((u) => ({
+          range: { start: u.start, end: u.end },
+          text: u.url,
           activate: openLink,
           hover: () => (el.title = '⌘-click to open'),
           leave: () => (el.title = ''),
@@ -124,13 +118,8 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
     })
     // OSC 52: a program puts text on the clipboard, e.g. Claude Code copying its own selection. Reading it back ("?") is refused.
     term.parser.registerOscHandler(52, (data) => {
-      const b64 = data.slice(data.indexOf(';') + 1)
-      if (b64 && b64 !== '?')
-        try {
-          api.writeClipboard(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))))
-        } catch {
-          // not base64: ignored
-        }
+      const text = decodeOsc52(data)
+      if (text !== undefined) api.writeClipboard(text)
       return true
     })
     el.addEventListener('contextmenu', (e) => {

@@ -88,16 +88,17 @@ export const isRunning = (sessionId: string) => ptys.has(sessionId)
 const QUIET_MS = 3000
 /** A shell at its prompt: the foreground process is the shell itself. */
 const SHELLS = /^-?(zsh|bash|sh|fish|dash|ksh|tcsh|csh|nu)$/
+export const isIdleShell = (foreground: string, shellPath = '/bin/zsh') =>
+  SHELLS.test(foreground) || foreground.replace(/^-/, '') === basename(shellPath)
 
 /**
  * Terminals that quitting would interrupt: Claude Code sessions that printed something just now
  * (so are likely working), and shells running a command (shown by its name, e.g. "npm").
  */
 export function busy() {
-  const idle = (name: string) => SHELLS.test(name) || name.replace(/^-/, '') === basename(process.env.SHELL || 'zsh')
   const sessions = [...ptys.keys()].filter((id) => !SHELL_TERM.test(id) && Date.now() - (lastOutput.get(id) ?? 0) < QUIET_MS).length
   // ponytail: foreground process name; a shell's own background jobs don't count.
-  const commands = [...ptys].filter(([id, p]) => SHELL_TERM.test(id) && !idle(p.process)).map(([, p]) => p.process)
+  const commands = [...ptys].filter(([id, p]) => SHELL_TERM.test(id) && !isIdleShell(p.process, process.env.SHELL)).map(([, p]) => p.process)
   return { sessions, commands }
 }
 

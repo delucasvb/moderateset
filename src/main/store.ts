@@ -64,6 +64,12 @@ export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: strin
   }
 }
 
+/** Settings after a change from the dialog. Open tabs have their own channel, so a patch never touches them. */
+export function patchSettings(current: Settings, patch: unknown, defaults: Settings, readOnlyDir: string): Settings {
+  const { openTabs, activeTab } = current
+  return cleanSettings({ ...current, ...(patch && typeof patch === 'object' ? patch : {}), openTabs, activeTab }, defaults, readOnlyDir)
+}
+
 export function cleanOpenTabs(t: unknown): OpenTab[] {
   if (!Array.isArray(t)) return []
   return t.slice(0, 100).flatMap((x: unknown) => {
