@@ -145,6 +145,10 @@ export interface Api {
   askMarkDone(title: string): Promise<{ choice: 'done' | 'keep' | 'cancel'; dontAskAgain: boolean }>
   /** The window entered (true) or left (false) full screen. */
   onFullscreen(cb: (on: boolean) => void): () => void
+  /** Put text on the clipboard (a terminal program asked, via OSC 52). */
+  writeClipboard(text: string): void
+  /** Native right-click menu in a terminal: Copy (when text is selected) and Paste. */
+  showTerminalMenu(hasSelection: boolean): void
   /** Native right-click menu for a session row. Status changes arrive via onSessions, other actions via onSessionAction. */
   showSessionMenu(id: string): void
   onSessionAction(cb: (action: SessionAction, id: string) => void): () => void

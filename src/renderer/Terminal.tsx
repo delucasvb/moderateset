@@ -118,6 +118,24 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
       theme: { background: '#0E0E0D', foreground: '#ECEAE4', cursor: '#ECEAE4', selectionBackground: '#3A3935' },
       // Links a program marks up itself (OSC 8), e.g. Claude Code's.
       linkHandler: { activate: (e, uri) => openLink(e, uri) },
+      // Programs that take the mouse (Claude Code does) get drags; Option-drag still selects, as in Terminal and iTerm.
+      macOptionClickForcesSelection: true,
+    })
+    // OSC 52: a program puts text on the clipboard, e.g. Claude Code copying its own selection. Reading it back ("?") is refused.
+    term.parser.registerOscHandler(52, (data) => {
+      const b64 = data.slice(data.indexOf(';') + 1)
+      if (b64 && b64 !== '?')
+        try {
+          api.writeClipboard(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))))
+        } catch {
+          // not base64: ignored
+        }
+      return true
+    })
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      term.focus() // Copy and Paste act on the focused terminal
+      api.showTerminalMenu(term.hasSelection())
     })
     term.registerLinkProvider(urlLinks(term, el))
     const fit = new FitAddon()

@@ -184,6 +184,19 @@ export async function setupIpc(
     ]).popup({ window: w })
   })
 
+  // Right-click in a terminal. The roles act on the focused terminal, like Cmd+C and Cmd+V.
+  ipcMain.handle('menu:terminal', (_e, hasSelection: unknown) => {
+    const w = win()
+    if (!w) return
+    Menu.buildFromTemplate([
+      { role: 'copy', enabled: hasSelection === true },
+      { role: 'paste' },
+    ]).popup({ window: w })
+  })
+  ipcMain.on('clipboard:write', (_e, text: unknown) => {
+    if (typeof text === 'string' && text.length <= 1_000_000) void clipboard.writeText(text)
+  })
+
   /** Session that can be resumed: known to history and its folder still exists. */
   const resumable = (id: unknown) => {
     const h = typeof id === 'string' ? history.find((x) => x.id === id) : undefined
@@ -274,11 +287,11 @@ export async function setupIpc(
   })
 
   // Refused while the session runs in a tab: a second resume would fork the conversation.
-  ipcMain.handle('copy:resume', (_e, id: unknown) => {
+  ipcMain.handle('copy:resume', async (_e, id: unknown) => {
     const h = resumable(id)
     if (!h || isRunning(h.id)) return undefined
     const cmd = resumeCommand(h.cwd, h.id)
-    clipboard.writeText(cmd)
+    await clipboard.writeText(cmd)
     return cmd
   })
 
