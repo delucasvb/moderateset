@@ -13,6 +13,12 @@ import { NotOpen, Workspace, type Space } from './Workspace'
 
 const isShell = (termId: string) => termId.includes(':shell:')
 
+/** Maps a session id to the newest id of its conversation (see Session.continuedFrom). */
+function newestIds(sessions: Session[]): (id: string) => string {
+  const to = new Map(sessions.flatMap((s) => (s.continuedFrom ?? []).map((old) => [old, s.id] as const)))
+  return (id) => to.get(id) ?? id
+}
+
 // Folder of the last new session, remembered per machine as the picker's starting point.
 const lastFolder = () => {
   try {
@@ -30,8 +36,9 @@ const rememberFolder = (dir: string) => {
 }
 
 /** Spaces without one shell; the active shell moves to the last one left. */
-function withoutShell(all: Record<string, Space>, sessionId: string, termId: string): Record<string, Space> {
-  const sp = all[sessionId]
+function withoutShell(all: Record<string, Space>, termId: string): Record<string, Space> {
+  const sessionId = Object.keys(all).find((k) => all[k].shells.includes(termId))
+  const sp = sessionId && all[sessionId]
   if (!sp) return all
   const shells = sp.shells.filter((t) => t !== termId)
   return { ...all, [sessionId]: { ...sp, shells, activeShell: sp.activeShell === termId ? shells.at(-1) : sp.activeShell } }
@@ -45,7 +52,7 @@ export function App() {
   // One tab per session with open terminals (Claude Code and/or shells), in tab order.
   const [tabs, setTabs] = useState<string[]>([])
   const [spaces, setSpaces] = useState<Record<string, Space>>({})
-  // Sessions whose Claude Code process ended by itself. The tab stays, but no longer counts as running.
+  // Claude Code terminals whose process ended by itself. The tab stays, but no longer counts as running.
   const [exited, setExited] = useState<Set<string>>(new Set())
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [toast, setToast] = useState<{ title: string; detail?: string }>()
@@ -62,37 +69,53 @@ export function App() {
     void Promise.all([api.listSessions(), api.getSettings()]).then(([all, st]) => {
       setSessions(all)
       setSettings(st)
-      const open = st.openTabs.filter((t) => {
-        const s = all.find((x) => x.id === t.id)
-        return s && !cannotResume(s)
-      })
+      const to = newestIds(all)
+      const open = st.openTabs
+        .map((t) => ({ ...t, id: to(t.id) }))
+        .filter((t, i, list) => {
+          const s = all.find((x) => x.id === t.id)
+          return s && !cannotResume(s) && list.findIndex((x) => x.id === t.id) === i
+        })
       setTabs(open.map((t) => t.id))
       setSpaces(
         Object.fromEntries(
           open.map((t) => {
             const shells = Array.from({ length: t.shells }, () => `${t.id}:shell:${++shellCounter.current}`)
-            return [t.id, { claude: t.claude, shells, activeShell: shells.at(-1), panelOpen: t.panelOpen }]
+            return [t.id, { term: t.id, claude: t.claude, shells, activeShell: shells.at(-1), panelOpen: t.panelOpen }]
           }),
         ),
       )
-      if (open.some((t) => t.id === st.activeTab)) setSelectedId(st.activeTab)
+      if (st.activeTab && open.some((t) => t.id === to(st.activeTab!))) setSelectedId(to(st.activeTab))
       setRestored(true)
     })
-    return api.onSessions(setSessions)
+    // Claude Code may continue a conversation under a new session id: its tab, terminals and selection follow.
+    return api.onSessions((all) => {
+      setSessions(all)
+      const to = newestIds(all)
+      setTabs((t) => [...new Set(t.map(to))])
+      setSpaces((sp) => Object.fromEntries(Object.entries(sp).map(([k, v]) => [to(k), v])))
+      setSelectedId((id) => id && to(id))
+    })
   }, [])
   const changeSettings = (p: Partial<Settings>) => void api.setSettings(p).then(setSettings)
 
   const updateSpace = (id: string, f: (s: Space) => Space) =>
-    setSpaces((all) => ({ ...all, [id]: f(all[id] ?? { claude: false, shells: [], panelOpen: true }) }))
+    setSpaces((all) => ({ ...all, [id]: f(all[id] ?? { term: id, claude: false, shells: [], panelOpen: true }) }))
+  // Current spaces for the one-time pty exit listener.
+  const spacesRef = useRef(spaces)
+  useEffect(() => {
+    spacesRef.current = spaces
+  })
 
   useEffect(
     () =>
       api.pty.onExit((termId, code) => {
         // A shell that exits (e.g. `exit`) closes its sub-tab. Claude Code keeps its tab with a note.
         if (isShell(termId)) {
-          const sessionId = termId.slice(0, termId.indexOf(':shell:'))
-          setSpaces((all) => withoutShell(all, sessionId, termId))
-          return focusTerm(sessionId)
+          const owner = Object.values(spacesRef.current).find((sp) => sp.shells.includes(termId))
+          setSpaces((all) => withoutShell(all, termId))
+          if (owner?.claude) focusTerm(owner.term)
+          return
         }
         writeNote(termId, `Claude Code exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
         setExited((x) => new Set(x).add(termId))
@@ -107,7 +130,7 @@ export function App() {
     })
 
   const find = (id?: string) => sessions.find((s) => s.id === id)
-  const isRunning = (id: string) => !!spaces[id]?.claude && !exited.has(id)
+  const isRunning = (id: string) => !!spaces[id]?.claude && !exited.has(spaces[id].term)
   // Optimistic: update and re-sort locally, persist in main. Main only pushes on history changes.
   const patch = (id: string, p: Partial<Meta>) => {
     setSessions((all) => sortSessions(all.map((s) => (s.id === id ? { ...s, ...p } : s))))
@@ -135,13 +158,14 @@ export function App() {
     const s = find(id)
     if (!s || cannotResume(s)) return
     openTab(id)
+    const term = spaces[id]?.term ?? id
     if (!spaces[id]?.claude) updateSpace(id, (sp) => ({ ...sp, claude: true })) // the new TerminalView starts it
-    else if (exited.has(id)) {
-      clearExited(id)
-      restart(id)
+    else if (exited.has(term)) {
+      clearExited(term)
+      restart(term)
     }
     setSelectedId(id)
-    focusTerm(id)
+    focusTerm(term)
   }
   /** New shell in the session's folder. It focuses itself when it starts. */
   const newShell = (id: string) => {
@@ -158,8 +182,8 @@ export function App() {
   }
   const closeShell = (id: string, termId: string) => {
     api.pty.close(termId)
-    setSpaces((all) => withoutShell(all, id, termId))
-    focusTerm(id)
+    setSpaces((all) => withoutShell(all, termId))
+    focusTerm(spaces[id]?.term ?? id)
   }
   const copy = (id: string) => {
     const s = find(id)
@@ -180,9 +204,10 @@ export function App() {
       if (choice === 'cancel') return
       if (choice === 'done') patch(id, { status: 'Done' })
     }
-    api.pty.close(id)
+    const term = spaces[id]?.term ?? id
+    api.pty.close(term)
     spaces[id]?.shells.forEach((t) => api.pty.close(t))
-    clearExited(id)
+    clearExited(term)
     setSpaces((all) => {
       const next = { ...all }
       delete next[id]
@@ -201,7 +226,7 @@ export function App() {
   useEffect(() => {
     if (!activeTab) return
     const sp = spaces[activeTab]
-    const target = sp?.claude ? activeTab : sp?.activeShell
+    const target = sp?.claude ? sp.term : sp?.activeShell
     if (target) focusTerm(target)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on switching tabs
   }, [activeTab])
@@ -253,7 +278,7 @@ export function App() {
     const el = document.activeElement
     if (el?.closest('.find-bar')) return // the bar handles Cmd+F itself (selects its text)
     const termId = (el?.closest('[data-term-id]') as HTMLElement | null)?.dataset.termId
-    if (termId && activeTab && (termId === activeTab || spaces[activeTab]?.shells.includes(termId))) setFindTerm(termId)
+    if (termId && activeTab && (termId === spaces[activeTab]?.term || spaces[activeTab]?.shells.includes(termId))) setFindTerm(termId)
     else searchRef.current?.select()
   }
   // Folders of existing sessions, most recently active first: suggestions in the new-session dialog.
@@ -280,7 +305,7 @@ export function App() {
       if (!spaces[selected.id]?.shells.length) return newShell(selected.id)
       const open = !spaces[selected.id].panelOpen
       updateSpace(selected.id, (sp) => ({ ...sp, panelOpen: open }))
-      focusTerm(open ? spaces[selected.id].activeShell! : selected.id)
+      focusTerm(open ? spaces[selected.id].activeShell! : spaces[selected.id].term)
     },
     nextShell: () => cycleShell(1),
     prevShell: () => cycleShell(-1),
@@ -401,7 +426,7 @@ export function App() {
             if (!s || !sp) return null
             return (
               <Workspace
-                key={id}
+                key={sp.term}
                 session={s}
                 space={sp}
                 visible={id === activeTab}
@@ -416,7 +441,7 @@ export function App() {
                 onTogglePanel={() => {
                   const open = !sp.panelOpen
                   updateSpace(id, (x) => ({ ...x, panelOpen: open }))
-                  focusTerm(open && sp.activeShell ? sp.activeShell : id)
+                  focusTerm(open && sp.activeShell ? sp.activeShell : sp.term)
                 }}
               />
             )

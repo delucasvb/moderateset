@@ -34,6 +34,8 @@ export interface HistoryInfo {
   createdAt: string
   lastActiveAt: string
   messageCount: number
+  /** Claude Code carries this conversation on in that session (it copied the history there). */
+  continuedIn?: string
 }
 
 /** One message of a session's conversation: a prompt you typed or Claude's reply text. */
@@ -46,6 +48,8 @@ export interface TranscriptEntry {
 /** Merged view: user metadata plus facts read from Claude Code history. */
 export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
   id: string
+  /** Older ids of this conversation: Claude Code continued them in this session. Those are hidden from the list. */
+  continuedFrom?: string[]
   /** Started from the app; Claude Code writes its history on the first prompt. */
   isNew?: boolean
   historyMissing: boolean

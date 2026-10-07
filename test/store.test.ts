@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { cleanPatch, cleanSettings, patchSettings, loadMeta, merge, saveMeta } from '../src/main/store'
+import { carryMeta, cleanPatch, cleanSettings, continuations, latestOf, patchSettings, loadMeta, merge, saveMeta } from '../src/main/store'
 import type { HistoryInfo } from '../src/shared/types'
 
 let dir: string
@@ -119,4 +119,29 @@ test('patchSettings: a change from the dialog never touches the open tabs', () =
   const cur = { ...DEF, openTabs: [{ id: 'a', claude: true, shells: 1, panelOpen: true }], activeTab: 'a' }
   const next = patchSettings(cur, { hideDone: true, openTabs: [], activeTab: 'x' }, DEF, '/h/.claude')
   expect(next).toEqual({ ...cur, hideDone: true })
+})
+
+test('continuations: only to sessions in history; latestOf follows the chain and stops at a cycle', () => {
+  const history = [{ ...h('a', '2026-10-01'), continuedIn: 'b' }, { ...h('b', '2026-10-01'), continuedIn: 'c' }, h('c', '2026-10-01'), { ...h('x', '2026-10-01'), continuedIn: 'gone' }]
+  const next = continuations(history)
+  expect([...next]).toEqual([['a', 'b'], ['b', 'c']])
+  expect(latestOf('a', next)).toBe('c')
+  expect(latestOf('x', next)).toBe('x')
+  expect(latestOf('p', new Map([['p', 'q'], ['q', 'p']]))).toBe('q')
+})
+
+test('merge: a continued session shows as its newest one, which lists the older ids', () => {
+  const history = [{ ...h('old', '2026-10-01'), continuedIn: 'mid' }, { ...h('mid', '2026-10-01'), continuedIn: 'new' }, h('new', '2026-10-01'), h('other', '2026-09-01')]
+  const list = merge(history, { old: { status: 'In Progress' } }, () => true)
+  expect(list.map((s) => s.id)).toEqual(['new', 'other']) // no "history missing" row for old either
+  expect(list[0].continuedFrom?.sort()).toEqual(['mid', 'old'])
+  expect(list[1]).not.toHaveProperty('continuedFrom')
+})
+
+test('carryMeta: labels move to the newest session; what it already has wins', () => {
+  const next = new Map([['old', 'mid'], ['mid', 'new']])
+  const meta: Record<string, object> = { old: { name: 'Pulse', status: 'In Progress', pinned: true, notes: 'n' }, new: { status: 'Done' } }
+  expect(carryMeta(meta, next)).toBe(true)
+  expect(meta).toEqual({ new: { name: 'Pulse', status: 'Done', pinned: true, notes: 'n' } })
+  expect(carryMeta(meta, next)).toBe(false)
 })

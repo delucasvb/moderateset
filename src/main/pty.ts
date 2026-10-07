@@ -1,10 +1,13 @@
 // Terminal processes, keyed by terminal id: the session id for its Claude Code process,
-// `<session id>:shell:<n>` for a plain shell in the session's folder.
+// `<session id>:shell:<n>` for a plain shell in the session's folder. A terminal keeps its id for life,
+// even when Claude Code continues the conversation under a new session id (see followSession).
 import { spawn, type IPty } from 'node-pty'
 import { basename } from 'node:path'
 import { shellQuote } from '../shared/resume'
 
 const ptys = new Map<string, IPty>()
+/** Session each Claude Code terminal runs. */
+const sessionOf = new Map<string, string>()
 /** When each terminal last printed something. */
 const lastOutput = new Map<string, number>()
 
@@ -49,6 +52,7 @@ export function openPty(
   const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec claude ${claude}`]
   const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
   ptys.set(termId, p)
+  if (kind !== 'shell') sessionOf.set(termId, sessionId)
   p.onData((d) => {
     lastOutput.set(termId, Date.now())
     on.data(termId, d)
@@ -56,6 +60,7 @@ export function openPty(
   p.onExit(({ exitCode }) => {
     if (ptys.get(termId) !== p) return // closed by us; a new one may already run
     ptys.delete(termId)
+    sessionOf.delete(termId)
     on.exit(termId, exitCode)
   })
 }
@@ -74,6 +79,7 @@ export function closePty(id: string) {
   const p = ptys.get(id)
   if (!p) return
   ptys.delete(id)
+  sessionOf.delete(id)
   lastOutput.delete(id)
   const done = new Promise<void>((resolve) => p.onExit(() => resolve()))
   dying.add(done)
@@ -82,7 +88,12 @@ export function closePty(id: string) {
 }
 
 /** Whether the session's Claude Code process runs. Shells don't count. */
-export const isRunning = (sessionId: string) => ptys.has(sessionId)
+export const isRunning = (sessionId: string) => [...sessionOf.values()].includes(sessionId)
+
+/** Claude Code continued `from` in session `to`: its running terminal now counts for `to`. */
+export function followSession(from: string, to: string) {
+  for (const [termId, s] of sessionOf) if (s === from) sessionOf.set(termId, to)
+}
 
 /** Claude Code redraws its spinner and timer at least every second while it works. */
 const QUIET_MS = 3000

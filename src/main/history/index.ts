@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import type { HistoryInfo, TranscriptEntry } from '../../shared/types'
 
 // The id goes into a shell command unquoted, so only accept real UUIDs.
-const SESSION_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const SESSION_FILE = new RegExp(`^(${UUID})\\.jsonl$`, 'i')
+const SESSION_ID = new RegExp(`^${UUID}$`, 'i')
 // Text Claude Code injects as a "user" message that the user did not type.
 const WRAPPER = /^<(command-[a-z]+|local-command-[a-z]+|task-notification|system-reminder|bash-[a-z]+|user-memory-input)\b/
 const MAX_PROMPT = 500
@@ -20,6 +22,7 @@ interface Line {
   cwd?: string
   gitBranch?: string
   aiTitle?: string
+  continuedInSessionId?: string
   uuid?: string
   message?: { id?: string; content?: unknown }
 }
@@ -54,6 +57,7 @@ function joinText(blocks: { type?: string; text?: unknown }[]): string | undefin
 /** Parse one session file. Returns undefined for sessions without a typed prompt. */
 export function parseSession(id: string, text: string): HistoryInfo | undefined {
   let cwd: string | undefined, gitBranch: string | undefined, firstPrompt: string | undefined, aiTitle: string | undefined
+  let continuedIn: string | undefined
   let min = Infinity, max = -Infinity, prompts = 0
   const replies = new Set<string>()
 
@@ -66,6 +70,8 @@ export function parseSession(id: string, text: string): HistoryInfo | undefined 
     }
     if (!o || typeof o !== 'object') continue
     if (o.type === 'ai-title' && o.aiTitle) aiTitle = o.aiTitle
+    // Claude Code copied this conversation into a new session (seen on resume) and carries on there.
+    if (o.type === 'continued-in' && SESSION_ID.test(o.continuedInSessionId ?? '') && o.continuedInSessionId !== id) continuedIn = o.continuedInSessionId
     if (o.isSidechain) continue
     const t = o.timestamp ? Date.parse(o.timestamp) : NaN
     if (t < min) min = t
@@ -95,6 +101,7 @@ export function parseSession(id: string, text: string): HistoryInfo | undefined 
     createdAt: new Date(min).toISOString(),
     lastActiveAt: new Date(max).toISOString(),
     messageCount: prompts + replies.size,
+    ...(continuedIn && { continuedIn }),
   }
 }
 

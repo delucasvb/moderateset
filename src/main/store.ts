@@ -117,9 +117,46 @@ export interface NewSession {
   firstPrompt?: string
 }
 
-/** Merge history, new sessions and user metadata; sorted, see sortSessions. */
+/** Old session id → the session Claude Code continued it in, when that one is in history. */
+export function continuations(history: HistoryInfo[]): Map<string, string> {
+  const known = new Set(history.map((h) => h.id))
+  return new Map(history.flatMap((h) => (h.continuedIn && known.has(h.continuedIn) ? [[h.id, h.continuedIn] as const] : [])))
+}
+
+/** The newest session of a conversation: follow continuations to the end (a cycle stops where it closes). */
+export function latestOf(id: string, next: Map<string, string>): string {
+  const seen = new Set([id])
+  while (next.has(id) && !seen.has(next.get(id)!)) seen.add((id = next.get(id)!))
+  return id
+}
+
+/**
+ * Move the metadata of continued sessions to the newest one: your name, status, pin and notes follow the conversation.
+ * What the newest one already has wins. Returns whether anything moved.
+ */
+export function carryMeta(meta: MetaMap, next: Map<string, string>): boolean {
+  let moved = false
+  for (const old of next.keys()) {
+    const to = latestOf(old, next)
+    if (!meta[old] || to === old) continue
+    meta[to] = { ...meta[old], ...meta[to] }
+    delete meta[old]
+    moved = true
+  }
+  return moved
+}
+
+/** Merge history, new sessions and user metadata; sorted, see sortSessions. Continued sessions show as their newest one. */
 export function merge(history: HistoryInfo[], meta: MetaMap, exists: (path: string) => boolean, fresh: NewSession[] = []): Session[] {
-  const out: Session[] = history.map((h) => ({ ...DEFAULT_META, ...meta[h.id], ...h, historyMissing: false, cwdExists: exists(h.cwd) }))
+  const next = continuations(history)
+  const from = new Map<string, string[]>()
+  for (const old of next.keys()) {
+    const to = latestOf(old, next)
+    if (to !== old) from.set(to, [...(from.get(to) ?? []), old])
+  }
+  const out: Session[] = history
+    .filter((h) => latestOf(h.id, next) === h.id)
+    .map((h) => ({ ...DEFAULT_META, ...meta[h.id], ...h, ...(from.has(h.id) && { continuedFrom: from.get(h.id) }), historyMissing: false, cwdExists: exists(h.cwd) }))
   const known = new Set(history.map((h) => h.id))
   for (const n of fresh) {
     if (known.has(n.id)) continue // history arrived: the real record wins

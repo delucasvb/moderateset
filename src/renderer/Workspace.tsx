@@ -10,6 +10,8 @@ const SHELL_HEIGHT = 'shellHeight'
 
 /** Terminals open for one session: its Claude Code process and any shells in its folder. */
 export interface Space {
+  /** Id of the Claude Code terminal: the session id when the tab opened. It stays when Claude Code continues the conversation under a new id. */
+  term: string
   claude: boolean
   shells: string[]
   activeShell?: string
@@ -43,8 +45,8 @@ export function Workspace(p: Props) {
       <div className="claude-area">
         {claude ? (
           <>
-            <TerminalView id={p.session.id} active={p.visible} font={p.font} fontSize={p.fontSize} claude />
-            {p.find === p.session.id && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}
+            <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} claude />
+            {p.find === p.space.term && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}
           </>
         ) : (
           <NotOpen session={p.session} onPlay={p.onPlay} />

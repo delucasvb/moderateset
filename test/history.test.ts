@@ -101,3 +101,17 @@ test('transcript by id: found across project folders; unknown or unsafe ids give
   expect(await readTranscript(FIX, '55555555-5555-4555-8555-555555555555')).toEqual([])
   expect(await readTranscript(FIX, '../../etc/passwd')).toEqual([])
 })
+
+test('continued-in: the session Claude Code carries the conversation on in', () => {
+  const line = (o: object) => JSON.stringify(o)
+  const base = [
+    line({ type: 'user', cwd: '/Users/alex/repos/demo', timestamp: '2026-10-01T09:00:00.000Z', message: { content: 'Plan the report' } }),
+    line({ type: 'assistant', timestamp: '2026-10-01T09:00:05.000Z', message: { id: 'm1', content: [{ type: 'text', text: 'Sure' }] } }),
+  ]
+  const marker = (to: string) => line({ type: 'continued-in', timestamp: '2026-10-01T10:00:00.000Z', sessionId: ID1, continuedInSessionId: to })
+  expect(parseSession(ID1, [...base, marker(ID2)].join('\n'))?.continuedIn).toBe(ID2)
+  expect(parseSession(ID1, base.join('\n'))).not.toHaveProperty('continuedIn')
+  // Not a session id, or itself: ignored.
+  expect(parseSession(ID1, [...base, marker('../x; rm -rf ~')].join('\n'))).not.toHaveProperty('continuedIn')
+  expect(parseSession(ID1, [...base, marker(ID1)].join('\n'))).not.toHaveProperty('continuedIn')
+})

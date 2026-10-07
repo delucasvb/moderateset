@@ -6,8 +6,8 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { listSlashCommands } from './commands'
-import { closePty, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
-import { cleanOpenTabs, cleanPatch, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
+import { closePty, followSession, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
+import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
 import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
 
@@ -47,6 +47,15 @@ export async function setupIpc(
   }
   const push = () => send('sessions:changed', list())
 
+  /** After every scan: labels and running terminals follow conversations Claude Code continued under a new id. */
+  function followContinuations() {
+    const next = continuations(history)
+    if (carryMeta(meta, next)) scheduleSave()
+    for (const old of next.keys()) followSession(old, latestOf(old, next))
+  }
+  /** The newest session of the conversation `id` belongs to. */
+  const latest = (id: string) => latestOf(id, continuations(history))
+
   // Metadata edits land in `meta` at once; the disk write is debounced and serialised.
   let timer: ReturnType<typeof setTimeout> | undefined
   let saving = Promise.resolve()
@@ -67,9 +76,11 @@ export async function setupIpc(
     stopWatching()
     cache = new Map()
     history = await scanHistory(dir, cache)
+    followContinuations()
     // ponytail: whole-list push on every change; fine for hundreds of sessions.
     stopWatching = watchHistory(dir, async () => {
       history = await scanHistory(dir, cache)
+      followContinuations()
       push()
     })
   }
@@ -79,6 +90,7 @@ export async function setupIpc(
     await flush()
     if (carryOver && !existsSync(file)) await saveMeta(file, meta)
     meta = await loadMeta(file)
+    followContinuations()
   }
 
   await switchHistoryDir(settings.historyDir)
@@ -195,9 +207,9 @@ export async function setupIpc(
     if (typeof text === 'string' && text.length <= 1_000_000) void clipboard.writeText(text)
   })
 
-  /** Session that can be resumed: known to history and its folder still exists. */
+  /** Session that can be resumed: known to history and its folder still exists. Always the newest of its conversation. */
   const resumable = (id: unknown) => {
-    const h = typeof id === 'string' ? history.find((x) => x.id === id) : undefined
+    const h = typeof id === 'string' ? history.find((x) => x.id === latest(id)) : undefined
     return h && existsSync(h.cwd) ? h : undefined
   }
   /** Like resumable, but also a new session without history yet. */
@@ -271,6 +283,7 @@ export async function setupIpc(
    */
   async function dropUnstarted(ids: string[]) {
     history = await scanHistory(settings.historyDir, cache)
+    followContinuations()
     const gone = ids.filter((id) => !history.some((x) => x.id === id) && fresh.delete(id))
     gone.forEach((id) => delete meta[id])
     if (!gone.length) return

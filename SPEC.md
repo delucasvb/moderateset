@@ -58,6 +58,7 @@ Two sources, merged by session ID: Claude Code's history (read-only) and my own 
 - Sessions with no real user prompt (e.g. only local commands) are hidden
 - Watch the folder for changes so new sessions appear live
 - The format is undocumented: keep all parsing in one module so a format change is a one-file fix
+- Claude Code sometimes continues a conversation under a new session id: it copies the history into a new file and marks the old one with a `continued-in` line (seen on resume, e.g. with a subagent still running). The app treats the chain as one session, always the newest: the older ids are hidden, their metadata moves to the newest one (what it already has wins), Resume, Copy and the reopened tabs use the newest id, and an open tab follows to the new id without restarting its terminal. Subagent transcripts (in `<session>/subagents/`) are never listed
 
 **Source 2 — my metadata (read-write)**
 
