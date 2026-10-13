@@ -3,13 +3,13 @@ import type { Command, Meta, OpenTab, Session, Settings } from '../shared/types'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
 import { api, cannotCopy, cannotResume, title } from './format'
-import { CloseIcon } from './icons'
 import { buildSearch } from './search'
 import { focusTerm, restart, writeNote } from './Terminal'
 import { SessionList, type Filter } from './SessionList'
 import { NewSessionDialog } from './NewSessionDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
+import { Tabs } from './Tabs'
 
 const isShell = (termId: string) => termId.includes(':shell:')
 
@@ -392,20 +392,7 @@ export function App() {
 
       <main className="centre">
         <div className="tabbar">
-          {tabs.map((id) => {
-            const s = find(id)
-            if (!s) return null
-            return (
-              <div key={id} className={'tab' + (id === activeTab ? ' active' : '')}>
-                <button type="button" className="tab-title" onClick={() => setSelectedId(id)}>
-                  {title(s)}
-                </button>
-                <button type="button" className="tab-close" onClick={() => close(id)} aria-label="Close tab" title="Close tab (ends Claude Code and its shells)">
-                  <CloseIcon />
-                </button>
-              </div>
-            )
-          })}
+          <Tabs tabs={tabs} find={find} activeTab={activeTab} onSelect={setSelectedId} onClose={close} onReorder={setTabs} />
           <div className="spacer" />
           {selected && !cannotResume(selected) && (
             <button type="button" className="btn-secondary" onClick={() => newShell(selected.id)} title="Open a shell in this session's folder (⌘T)">

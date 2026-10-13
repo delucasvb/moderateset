@@ -96,6 +96,7 @@ input, textarea, select { font: inherit; }
 .tabbar { height: 44px; flex-shrink: 0; display: flex; align-items: flex-end; gap: 2px; padding: 0 8px; background: var(--bg-tabbar); border-bottom: 1px solid var(--border); }
 .tab { display: flex; align-items: center; height: 33px; padding: 0 4px 0 12px; border-radius: 8px 8px 0 0; background: var(--bg-tab-inactive); color: var(--text-muted); max-width: 240px; }
 .tab:not(.active):hover, .shell-tab:not(.active):hover { color: var(--text-strong-muted); }
+.tab.dragging { position: relative; z-index: 2; opacity: 0.85; }
 .tab.active { height: 36px; background: var(--bg-terminal); color: #f2f0eb; }
 .tab-title { background: transparent; border: none; padding: 0 8px 0 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
 .tab-close { width: 24px; height: 24px; border: none; background: transparent; border-radius: 4px; display: flex; align-items: center; justify-content: center; }

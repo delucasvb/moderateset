@@ -1,0 +1,53 @@
+import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
+import type { Session } from '../shared/types'
+import { title } from './format'
+import { CloseIcon } from './icons'
+
+interface Props {
+  tabs: string[]
+  find: (id: string) => Session | undefined
+  activeTab?: string
+  onSelect: (id: string) => void
+  onClose: (id: string) => void
+  onReorder: (tabs: string[]) => void
+}
+
+/** Session tabs in the title bar. Drag a tab sideways to reorder; a click still selects it. */
+export function Tabs({ tabs, find, activeTab, onSelect, onClose, onReorder }: Props) {
+  // ponytail: mouse only; Ctrl+Tab and ⌘⇧[ ] still move between tabs from the keyboard.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over && active.id !== over.id) onReorder(arrayMove(tabs, tabs.indexOf(String(active.id)), tabs.indexOf(String(over.id))))
+  }
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <SortableContext items={tabs} strategy={horizontalListSortingStrategy}>
+        {tabs.map((id) => {
+          const s = find(id)
+          return s && <Tab key={id} id={id} s={s} active={id === activeTab} onSelect={onSelect} onClose={onClose} />
+        })}
+      </SortableContext>
+    </DndContext>
+  )
+}
+
+function Tab({ id, s, active, onSelect, onClose }: { id: string; s: Session; active: boolean } & Pick<Props, 'onSelect' | 'onClose'>) {
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      className={'tab' + (active ? ' active' : '') + (isDragging ? ' dragging' : '')}
+      // Horizontal only: the y offset is dropped on purpose.
+      style={{ transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined, transition }}
+      {...listeners}
+    >
+      <button type="button" className="tab-title" onClick={() => onSelect(id)}>
+        {title(s)}
+      </button>
+      <button type="button" className="tab-close" onClick={() => onClose(id)} aria-label="Close tab" title="Close tab (ends Claude Code and its shells)">
+        <CloseIcon />
+      </button>
+    </div>
+  )
+}
