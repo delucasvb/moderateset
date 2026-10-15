@@ -90,15 +90,18 @@ export function App() {
       })
       setGroups(gs[0].tabs.length ? (gs[1].tabs.length ? gs : [gs[0]]) : gs[1].tabs.length ? [gs[1]] : [{ tabs: [] }])
       if (gs[0].tabs.length && gs[1].tabs.length) setDetailsOpen(false) // as when splitting: two terminals need the room
-      setSpaces(
-        Object.fromEntries(
-          open.map((t) => {
-            const shells = Array.from({ length: t.shells }, () => `${t.id}:shell:${++shellCounter.current}`)
-            return [t.id, { term: t.id, claude: t.claude, shells, activeShell: shells.at(-1), panelOpen: t.panelOpen }]
-          }),
-        ),
+      const restoredSpaces: Record<string, Space> = Object.fromEntries(
+        open.map((t) => {
+          const shells = Array.from({ length: t.shells }, () => `${t.id}:shell:${++shellCounter.current}`)
+          return [t.id, { term: t.id, claude: t.claude, shells, activeShell: shells.at(-1), panelOpen: t.panelOpen }]
+        }),
       )
-      if (st.activeTab && open.some((t) => t.id === to(st.activeTab!))) setSelectedId(to(st.activeTab))
+      setSpaces(restoredSpaces)
+      const front = st.activeTab && restoredSpaces[to(st.activeTab)]
+      if (front) {
+        setSelectedId(front.term)
+        focusTerm(front.claude ? front.term : (front.activeShell ?? front.term))
+      }
       setRestored(true)
     })
     // Claude Code may continue a conversation under a new session id: its tab, terminals and selection follow.
@@ -170,17 +173,23 @@ export function App() {
   const openTab = (id: string, side = false) =>
     setGroups((gs) => openIn(gs, id, side ? (gs.length === 2 ? 1 - focusedGroup : 1) : Math.min(focusedGroup, gs.length - 1)))
   /** Select a session in the list. If it's open in a tab, that tab comes to the front and its group gets focus. */
-  const select = (id?: string) => {
+  /**
+   * `keyboard`: also put the keyboard in its Claude Code terminal (or its shell when Claude isn't open). Callers that
+   * focus something else (a new shell; a click, which focuses what it lands on) pass false.
+   */
+  const select = (id?: string, keyboard = true) => {
     setSelectedId(id)
-    if (id) setGroups((gs) => (groupOf(gs, id) >= 0 ? withActive(gs, id) : gs))
+    if (!id) return
+    setGroups((gs) => (groupOf(gs, id) >= 0 ? withActive(gs, id) : gs))
+    const sp = spaces[id]
+    const target = sp?.claude ? sp.term : sp?.activeShell
+    if (keyboard && target) focusTerm(target)
   }
   /** Focus a group: its tab becomes the selection. `keyboard`: also put the keyboard in it (a click puts it where it lands). */
   const focusGroup = (g: number, keyboard = true) => {
     const id = groups[g]?.active
     if (g === focusedGroup || !id) return
-    select(id)
-    const sp = spaces[id]
-    if (keyboard) focusTerm(sp?.claude ? sp.term : (sp?.activeShell ?? id))
+    select(id, keyboard)
   }
 
   const play = (id: string, side = false) => {
@@ -203,7 +212,7 @@ export function App() {
     const termId = `${id}:shell:${++shellCounter.current}`
     openTab(id)
     updateSpace(id, (sp) => ({ ...sp, shells: [...sp.shells, termId], activeShell: termId, panelOpen: true }))
-    select(id)
+    select(id, false)
     focusTerm(termId)
   }
   const selectShell = (id: string, termId: string) => {
@@ -261,15 +270,6 @@ export function App() {
     activeRef.current = activeTab
   })
   const activeSpace = activeTab ? spaces[activeTab] : undefined
-  // Switching sessions puts the keyboard in its Claude Code terminal (or its shell when Claude isn't open).
-  useEffect(() => {
-    if (!activeTab) return
-    const sp = spaces[activeTab]
-    const target = sp?.claude ? sp.term : sp?.activeShell
-    if (target) focusTerm(target)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on switching tabs
-  }, [activeTab])
-
   // Remember the open tabs for the next launch. A tab whose Claude Code exited and has no shells isn't kept.
   const openTabs = JSON.stringify(
     groups
@@ -557,7 +557,6 @@ export function App() {
           onChange={(p) => selected && patch(selected.id, p)}
           onPlay={() => selected && play(selected.id)}
           onCopy={() => selected && copy(selected.id)}
-          onNewShell={() => selected && newShell(selected.id)}
           onHide={() => setDetailsOpen(false)}
         />
       )}

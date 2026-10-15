@@ -124,6 +124,7 @@ input, textarea, select { font: inherit; }
 .shell-tab .tab-title { font-size: 12px; max-width: 120px; }
 .shell-add, .shell-toggle { align-self: center; width: 26px; height: 26px; border: none; border-radius: 6px; background: transparent; color: var(--text-label); font-size: 16px; line-height: 1; }
 .shell-add:hover, .shell-toggle:hover { background: var(--bg-tab-inactive); }
+.shell-add.labelled { width: auto; padding: 0 10px; font-size: 12px; }
 .shell-body { flex-grow: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .centre .split { background: var(--bg-terminal); }
 .tabbar .btn-secondary + .btn-secondary { margin-left: 6px; }
