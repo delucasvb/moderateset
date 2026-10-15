@@ -195,6 +195,19 @@ export async function setupIpc(
     ]).popup({ window: w })
   })
 
+  // Right-click on a tab. The renderer knows the groups, so it says which side the tab is on.
+  ipcMain.handle('menu:tab', (_e, id: unknown, onRight: unknown, canMove: unknown) => {
+    const w = win()
+    if (typeof id !== 'string' || !w) return
+    const act = (action: SessionAction) => () => send('session:action', action, id)
+    const hint = (accelerator: string) => ({ accelerator, registerAccelerator: false })
+    Menu.buildFromTemplate([
+      { label: onRight === true ? 'Move to the Left' : 'Split to the Right', enabled: canMove === true, click: act('moveTab'), ...hint('Cmd+D') },
+      { type: 'separator' },
+      { label: 'Close Tab', click: act('closeTab'), ...hint('Cmd+W') },
+    ]).popup({ window: w })
+  })
+
   // Right-click in a terminal. The roles act on the focused terminal, like Cmd+C and Cmd+V.
   ipcMain.handle('menu:terminal', (_e, hasSelection: unknown) => {
     const w = win()

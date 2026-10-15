@@ -101,8 +101,8 @@ export interface SlashCommand {
   source: 'built-in' | 'user' | 'project' | 'skill'
 }
 
-/** Row actions picked in the right-click menu, carried out by the renderer. */
-export type SessionAction = 'resume' | 'side' | 'copy' | 'pin' | 'shell'
+/** Row and tab actions picked in a right-click menu, carried out by the renderer. */
+export type SessionAction = 'resume' | 'side' | 'copy' | 'pin' | 'shell' | 'moveTab' | 'closeTab'
 
 /** Menu and shortcut commands sent from main. */
 export type Command =
@@ -161,6 +161,8 @@ export interface Api {
   /** Native right-click menu for a session row. Status changes arrive via onSessions, other actions via onSessionAction. */
   showSessionMenu(id: string): void
   onSessionAction(cb: (action: SessionAction, id: string) => void): () => void
+  /** Native right-click menu for a tab: split it to the right (or move it back left), close it. Actions arrive via onSessionAction. */
+  showTabMenu(id: string, onRight: boolean, canMove: boolean): void
   pty: {
     /**
      * Start a terminal; no-op if it runs already. False if the session cannot be resumed.

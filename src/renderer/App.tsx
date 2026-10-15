@@ -375,16 +375,18 @@ export function App() {
     nextShell: () => cycleShell(1),
     prevShell: () => cycleShell(-1),
     // Like VS Code's "move editor into next group": a second group opens on the right; an emptied one closes.
-    moveToOtherSide: () => {
-      if (!activeTab) return
-      const next = moveToOther(groups, activeTab)
-      if (next.length > groups.length) setDetailsOpen(false) // two terminals need the room
-      setGroups(next)
-      const sp = spaces[activeTab]
-      focusTerm(sp?.claude ? sp.term : (sp?.activeShell ?? activeTab))
-    },
+    moveToOtherSide: () => activeTab && moveTab(activeTab),
     focusLeft: () => focusGroup(0),
     focusRight: () => focusGroup(1),
+  }
+  /** Move a tab to the other side (creating the right side if needed); it gets focus there. */
+  const moveTab = (id: string) => {
+    const next = moveToOther(groups, id)
+    if (next.length > groups.length) setDetailsOpen(false) // two terminals need the room
+    setGroups(next)
+    select(id)
+    const sp = spaces[id]
+    focusTerm(sp?.claude ? sp.term : (sp?.activeShell ?? id))
   }
   /** Next or previous tab within the focused group, wrapping around. */
   const cycleTab = (step: number) => {
@@ -409,6 +411,8 @@ export function App() {
       else if (action === 'copy') copy(id)
       else if (action === 'pin') patch(id, { pinned: !find(id)?.pinned })
       else if (action === 'shell') newShell(id)
+      else if (action === 'moveTab') moveTab(id)
+      else if (action === 'closeTab') void close(id)
     }),
   )
   // Ctrl+Tab: next session tab, wrapping around. Capture phase, because a focused terminal would swallow it.
@@ -486,6 +490,8 @@ export function App() {
               activeTab={shown(gi)}
               onSelect={select}
               onClose={close}
+              // A lone tab has nothing to sit beside, so it can't split.
+              onMenu={(id) => api.showTabMenu(id, gi === 1, groups.length === 2 || g.tabs.length > 1)}
               onReorder={(ts) => setGroups((all) => all.map((x, i) => (i === gi ? { ...x, tabs: ts } : x)))}
             />
             <div className="spacer" />

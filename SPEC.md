@@ -155,7 +155,7 @@ Every action works from both the list row and the detail pane, and from the keyb
 | Find in session | Find bar over the focused terminal: match case, whole word and regex toggles; Enter/⇧Enter or ⌘G/⇧⌘G for next/previous; Esc closes. Scope **Screen**: the terminal's screen and scrollback, matches highlighted. Scope **Transcript** (Claude terminals only): the whole conversation from Claude Code's history, your prompts and its replies (no tool calls), listed with snippets; a result opens the full message with Copy | Cmd+F |
 | Pin / unpin | Moves the session to or from the pinned group | Cmd+P |
 | Reorder | Drag by the handle; order is saved immediately | — |
-| Split | Move Tab to Other Side; Focus Left / Right Side | Cmd+D; Cmd+Option+← / → |
+| Split | Move Tab to Other Side; Focus Left / Right Side. Right-click a tab: Split to the Right (Move to the Left on the right side; unavailable for a lone tab), Close Tab | Cmd+D; Cmd+Option+← / → |
 | Row menu | Right-click a row: Resume (disabled while running), Open to the Side, Copy Resume Command, Pin/Unpin; then a separate Status group: Mark as In Progress / Parked / Done (current one checked) | — |
 
 Copy moves off Cmd+C, because inside a terminal Cmd+C must keep copying selected text.

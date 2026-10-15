@@ -35,6 +35,7 @@ const api: Api = {
   writeClipboard: (text) => ipcRenderer.send('clipboard:write', text),
   showTerminalMenu: (hasSelection) => void ipcRenderer.invoke('menu:terminal', hasSelection),
   showSessionMenu: (id) => void ipcRenderer.invoke('menu:session', id),
+  showTabMenu: (id, onRight, canMove) => void ipcRenderer.invoke('menu:tab', id, onRight, canMove),
   onSessionAction: (cb) => listen<[SessionAction, string]>('session:action', cb),
   pty: {
     open: (id, cols, rows) => ipcRenderer.invoke('pty:open', id, cols, rows),
