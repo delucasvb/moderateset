@@ -76,7 +76,7 @@ export function cleanOpenTabs(t: unknown): OpenTab[] {
     const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
     if (typeof o.id !== 'string') return []
     const shells = typeof o.shells === 'number' ? Math.max(0, Math.min(20, Math.floor(o.shells))) : 0
-    return [{ id: o.id, claude: o.claude === true, shells, panelOpen: o.panelOpen !== false }]
+    return [{ id: o.id, claude: o.claude === true, shells, panelOpen: o.panelOpen !== false, group: o.group === 1 ? 1 : 0, active: o.active === true }]
   })
 }
 

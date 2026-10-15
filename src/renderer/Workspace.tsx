@@ -19,6 +19,9 @@ export interface Space {
 }
 
 interface Props {
+  /** Group it belongs to, and its column in the centre grid. */
+  group: number
+  column: number
   session: Session
   space: Space
   visible: boolean
@@ -41,7 +44,7 @@ export function Workspace(p: Props) {
   const { claude, shells, activeShell, panelOpen } = p.space
 
   return (
-    <div className="workspace" ref={ref} hidden={!p.visible}>
+    <div className="workspace" ref={ref} hidden={!p.visible} data-group={p.group} style={{ gridColumn: p.column }}>
       <div className="claude-area">
         {claude ? (
           <>

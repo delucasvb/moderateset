@@ -9,10 +9,11 @@ interface Props {
   onChange: (patch: Partial<Meta>) => void
   onPlay: () => void
   onCopy: () => void
+  onNewShell: () => void
   onHide: () => void
 }
 
-export function Details({ session: s, running, onChange, onPlay, onCopy, onHide }: Props) {
+export function Details({ session: s, running, onChange, onPlay, onCopy, onNewShell, onHide }: Props) {
   const blocked = s && cannotResume(s)
   const noCopy = s && cannotCopy(s)
   return (
@@ -86,6 +87,9 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
             </button>
             <button type="button" className="btn-secondary" onClick={onCopy} disabled={running || !!noCopy} title={noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')}>
               Copy command
+            </button>
+            <button type="button" className="btn-secondary" onClick={onNewShell} disabled={!!blocked} title={blocked ?? "Open a shell in this session's folder (⌘T)"}>
+              + Shell
             </button>
           </div>
         </div>

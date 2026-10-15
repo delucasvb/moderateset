@@ -88,6 +88,10 @@ export interface OpenTab {
   claude: boolean
   shells: number
   panelOpen: boolean
+  /** 0: left (or the only) group, 1: right. */
+  group: number
+  /** The tab its group shows. */
+  active: boolean
 }
 
 /** A slash command for prompt autocomplete. */
@@ -98,13 +102,14 @@ export interface SlashCommand {
 }
 
 /** Row actions picked in the right-click menu, carried out by the renderer. */
-export type SessionAction = 'resume' | 'copy' | 'pin' | 'shell'
+export type SessionAction = 'resume' | 'side' | 'copy' | 'pin' | 'shell'
 
 /** Menu and shortcut commands sent from main. */
 export type Command =
   | 'newSession'
   | 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'search' | 'settings'
   | 'newShell' | 'toggleShells' | 'nextShell' | 'prevShell'
+  | 'moveToOtherSide' | 'focusLeft' | 'focusRight'
 
 /** Exposed by the preload script as `window.api`. */
 export interface Api {

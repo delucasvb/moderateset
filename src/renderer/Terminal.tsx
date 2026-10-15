@@ -15,8 +15,16 @@ api.pty.onData((id, data) => terms.get(id)?.term.write(data))
 /** Print a dim status line, e.g. when Claude Code exits. */
 export const writeNote = (id: string, text: string) => terms.get(id)?.term.write(`\r\n\x1b[2m${text}\x1b[0m\r\n`)
 
-/** Give a terminal keyboard focus (after it becomes visible). */
-export const focusTerm = (id: string) => requestAnimationFrame(() => terms.get(id)?.term.focus())
+// Asked for focus before it started (it starts once its font has loaded): it takes focus then.
+let pendingFocus: string | undefined
+
+/** Give a terminal keyboard focus (after it becomes visible, or once it has started). */
+export const focusTerm = (id: string) =>
+  requestAnimationFrame(() => {
+    const t = terms.get(id)
+    if (t) t.term.focus()
+    else pendingFocus = id
+  })
 
 // Find highlights: dim amber for matches, Parked orange for the current one.
 const FIND_COLORS = {
@@ -148,7 +156,11 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
       term.open(el)
       fit.fit()
       terms.set(id, { term, fit, search })
-      term.focus()
+      // Only when asked: with two groups side by side, a terminal starting in the other one mustn't steal the keyboard.
+      if (pendingFocus === id) {
+        pendingFocus = undefined
+        term.focus()
+      }
       void api.pty.open(id, term.cols, term.rows) // no-op if already running (e.g. React StrictMode remount)
     })
     const ro = new ResizeObserver(() => el.offsetParent && terms.has(id) && fit.fit()) // skip while hidden

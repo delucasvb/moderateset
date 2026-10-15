@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Command, Meta, OpenTab, Session, Settings } from '../shared/types'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
@@ -10,6 +10,10 @@ import { NewSessionDialog } from './NewSessionDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
 import { Tabs } from './Tabs'
+import { closeIn, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from './groups'
+import { loadSize, saveSize } from './resize'
+
+const SPLIT_LEFT = 'splitLeft'
 
 const isShell = (termId: string) => termId.includes(':shell:')
 
@@ -49,8 +53,12 @@ export function App() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('All')
   const [selectedId, setSelectedId] = useState<string>()
-  // One tab per session with open terminals (Claude Code and/or shells), in tab order.
-  const [tabs, setTabs] = useState<string[]>([])
+  // One tab per session with open terminals (Claude Code and/or shells), in one group or two side by side.
+  const [groups, setGroups] = useState<Group[]>([{ tabs: [] }])
+  // The group the keyboard, the list selection and the details belong to (while the selection is open in a tab, its group).
+  const [focused, setFocused] = useState(0)
+  const [splitLeft, setSplitLeft] = useState(() => loadSize(SPLIT_LEFT))
+  const tabs = groups.flatMap((g) => g.tabs)
   const [spaces, setSpaces] = useState<Record<string, Space>>({})
   // Claude Code terminals whose process ended by itself. The tab stays, but no longer counts as running.
   const [exited, setExited] = useState<Set<string>>(new Set())
@@ -76,7 +84,12 @@ export function App() {
           const s = all.find((x) => x.id === t.id)
           return s && !cannotResume(s) && list.findIndex((x) => x.id === t.id) === i
         })
-      setTabs(open.map((t) => t.id))
+      const gs = [0, 1].map((g) => {
+        const ts = open.filter((t) => t.group === g)
+        return { tabs: ts.map((t) => t.id), active: (ts.find((t) => t.active) ?? ts.at(-1))?.id }
+      })
+      setGroups(gs[0].tabs.length ? (gs[1].tabs.length ? gs : [gs[0]]) : gs[1].tabs.length ? [gs[1]] : [{ tabs: [] }])
+      if (gs[0].tabs.length && gs[1].tabs.length) setDetailsOpen(false) // as when splitting: two terminals need the room
       setSpaces(
         Object.fromEntries(
           open.map((t) => {
@@ -92,7 +105,7 @@ export function App() {
     return api.onSessions((all) => {
       setSessions(all)
       const to = newestIds(all)
-      setTabs((t) => [...new Set(t.map(to))])
+      setGroups((gs) => renameIn(gs, to))
       setSpaces((sp) => Object.fromEntries(Object.entries(sp).map(([k, v]) => [to(k), v])))
       setSelectedId((id) => id && to(id))
     })
@@ -101,11 +114,9 @@ export function App() {
 
   const updateSpace = (id: string, f: (s: Space) => Space) =>
     setSpaces((all) => ({ ...all, [id]: f(all[id] ?? { term: id, claude: false, shells: [], panelOpen: true }) }))
-  // Current spaces for the one-time pty exit listener.
+  // Current state for the one-time pty exit listener.
   const spacesRef = useRef(spaces)
-  useEffect(() => {
-    spacesRef.current = spaces
-  })
+  const activeRef = useRef<string>(undefined)
 
   useEffect(
     () =>
@@ -114,7 +125,7 @@ export function App() {
         if (isShell(termId)) {
           const owner = Object.values(spacesRef.current).find((sp) => sp.shells.includes(termId))
           setSpaces((all) => withoutShell(all, termId))
-          if (owner?.claude) focusTerm(owner.term)
+          if (owner?.claude && owner.term === (activeRef.current && spacesRef.current[activeRef.current]?.term)) focusTerm(owner.term)
           return
         }
         writeNote(termId, `Claude Code exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
@@ -152,29 +163,48 @@ export function App() {
     (s) => (filter === 'All' || s.status === filter) && !(hideDone && s.status === 'Done'),
   )
 
-  const openTab = (id: string) => setTabs((t) => (t.includes(id) ? t : [...t, id]))
+  const selOpen = groupOf(groups, selectedId)
+  const focusedGroup = selOpen >= 0 ? selOpen : Math.min(focused, groups.length - 1)
+  if (selOpen >= 0 && focused !== selOpen) setFocused(selOpen)
+  /** Open a tab in the focused group, or in the other one (`side`), which is created on the right if needed. */
+  const openTab = (id: string, side = false) =>
+    setGroups((gs) => openIn(gs, id, side ? (gs.length === 2 ? 1 - focusedGroup : 1) : Math.min(focusedGroup, gs.length - 1)))
+  /** Select a session in the list. If it's open in a tab, that tab comes to the front and its group gets focus. */
+  const select = (id?: string) => {
+    setSelectedId(id)
+    if (id) setGroups((gs) => (groupOf(gs, id) >= 0 ? withActive(gs, id) : gs))
+  }
+  /** Focus a group: its tab becomes the selection. `keyboard`: also put the keyboard in it (a click puts it where it lands). */
+  const focusGroup = (g: number, keyboard = true) => {
+    const id = groups[g]?.active
+    if (g === focusedGroup || !id) return
+    select(id)
+    const sp = spaces[id]
+    if (keyboard) focusTerm(sp?.claude ? sp.term : (sp?.activeShell ?? id))
+  }
 
-  const play = (id: string) => {
+  const play = (id: string, side = false) => {
     const s = find(id)
     if (!s || cannotResume(s)) return
-    openTab(id)
+    openTab(id, side)
     const term = spaces[id]?.term ?? id
     if (!spaces[id]?.claude) updateSpace(id, (sp) => ({ ...sp, claude: true })) // the new TerminalView starts it
     else if (exited.has(term)) {
       clearExited(term)
       restart(term)
     }
-    setSelectedId(id)
+    select(id)
     focusTerm(term)
   }
-  /** New shell in the session's folder. It focuses itself when it starts. */
+  /** New shell in the session's folder, with keyboard focus. */
   const newShell = (id: string) => {
     const s = find(id)
     if (!s || cannotResume(s)) return
     const termId = `${id}:shell:${++shellCounter.current}`
     openTab(id)
     updateSpace(id, (sp) => ({ ...sp, shells: [...sp.shells, termId], activeShell: termId, panelOpen: true }))
-    setSelectedId(id)
+    select(id)
+    focusTerm(termId)
   }
   const selectShell = (id: string, termId: string) => {
     updateSpace(id, (sp) => ({ ...sp, activeShell: termId, panelOpen: true }))
@@ -213,14 +243,23 @@ export function App() {
       delete next[id]
       return next
     })
-    const rest = tabs.filter((t) => t !== id)
-    setTabs(rest)
-    if (selectedId === id && rest.length) setSelectedId(rest.at(-1))
+    const gi = groupOf(groups, id)
+    const next = closeIn(groups, id)
+    setGroups(next)
+    // The closed tab's group shows its next tab; if the group went, the other group takes over.
+    const after = next[groups[gi]?.tabs.length > 1 ? gi : 0]?.active
+    if (selectedId === id && after) select(after)
   }
 
   const selected = find(selectedId)
-  // The selection drives all three panes: its tab (if open) is the active one.
-  const activeTab = selectedId && tabs.includes(selectedId) ? selectedId : undefined
+  // The selection drives all three panes: its tab (if open) is the active one of the focused group.
+  const activeTab = selOpen >= 0 ? selectedId : undefined
+  /** The tab a group shows: the selection in the focused group (none if it isn't open), else the group's own active tab. */
+  const shown = (g: number) => (g === focusedGroup ? activeTab : groups[g]?.active)
+  useEffect(() => {
+    spacesRef.current = spaces
+    activeRef.current = activeTab
+  })
   const activeSpace = activeTab ? spaces[activeTab] : undefined
   // Switching sessions puts the keyboard in its Claude Code terminal (or its shell when Claude isn't open).
   useEffect(() => {
@@ -233,13 +272,38 @@ export function App() {
 
   // Remember the open tabs for the next launch. A tab whose Claude Code exited and has no shells isn't kept.
   const openTabs = JSON.stringify(
-    tabs
-      .map((id) => ({ id, claude: isRunning(id), shells: spaces[id]?.shells.length ?? 0, panelOpen: spaces[id]?.panelOpen ?? true }))
+    groups
+      .flatMap((g, group) =>
+        g.tabs.map((id) => ({ id, claude: isRunning(id), shells: spaces[id]?.shells.length ?? 0, panelOpen: spaces[id]?.panelOpen ?? true, group, active: id === shown(group) })),
+      )
       .filter((t) => t.claude || t.shells),
   )
   useEffect(() => {
     if (restored) api.saveOpenTabs(JSON.parse(openTabs) as OpenTab[], activeTab)
   }, [restored, openTabs, activeTab])
+
+  const split = groups.length === 2
+  // Grid columns: left group, divider, right group.
+  const col = (g: number) => (g === 1 ? 3 : 1)
+  const centreRef = useRef<HTMLElement>(null)
+  const groupAt = (t: EventTarget) => Number((t as HTMLElement).closest?.('[data-group]')?.getAttribute('data-group') ?? focusedGroup)
+  /** Drag the divider between the groups; the left group keeps at least 320 px, and so does the right one. */
+  const startSplitResize = (e: ReactPointerEvent<HTMLElement>) => {
+    const box = centreRef.current?.getBoundingClientRect()
+    if (!box || e.button !== 0) return
+    e.stopPropagation()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    let w: number | undefined
+    const move = (ev: PointerEvent) => setSplitLeft((w = Math.min(box.width - 320, Math.max(320, ev.clientX - box.left))))
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      if (w) saveSize(SPLIT_LEFT, w)
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+  }
 
   const cycleShell = (step: number) => {
     const sp = activeSpace
@@ -255,7 +319,8 @@ export function App() {
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
     openTab(id)
     updateSpace(id, (sp) => ({ ...sp, claude: true }))
-    setSelectedId(id)
+    select(id)
+    focusTerm(id)
     setQuery('')
     setFilter('All')
     return true
@@ -309,11 +374,24 @@ export function App() {
     },
     nextShell: () => cycleShell(1),
     prevShell: () => cycleShell(-1),
+    // Like VS Code's "move editor into next group": a second group opens on the right; an emptied one closes.
+    moveToOtherSide: () => {
+      if (!activeTab) return
+      const next = moveToOther(groups, activeTab)
+      if (next.length > groups.length) setDetailsOpen(false) // two terminals need the room
+      setGroups(next)
+      const sp = spaces[activeTab]
+      focusTerm(sp?.claude ? sp.term : (sp?.activeShell ?? activeTab))
+    },
+    focusLeft: () => focusGroup(0),
+    focusRight: () => focusGroup(1),
   }
+  /** Next or previous tab within the focused group, wrapping around. */
   const cycleTab = (step: number) => {
-    if (!tabs.length) return
-    const i = activeTab ? tabs.indexOf(activeTab) : -1
-    setSelectedId(tabs[(i + step + tabs.length) % tabs.length])
+    const ts = groups[focusedGroup]?.tabs ?? []
+    if (!ts.length) return
+    const i = activeTab ? ts.indexOf(activeTab) : -1
+    select(ts[(i + step + ts.length) % ts.length])
   }
   // Re-subscribed each render so handlers see current state.
   useEffect(() => api.onCommand((c) => commands[c]?.()))
@@ -327,6 +405,7 @@ export function App() {
   useEffect(() =>
     api.onSessionAction((action, id) => {
       if (action === 'resume') play(id)
+      else if (action === 'side') play(id, true)
       else if (action === 'copy') copy(id)
       else if (action === 'pin') patch(id, { pinned: !find(id)?.pinned })
       else if (action === 'shell') newShell(id)
@@ -381,7 +460,7 @@ export function App() {
         onFilter={setFilter}
         selectedId={selectedId}
         isRunning={isRunning}
-        onSelect={setSelectedId}
+        onSelect={select}
         onPlay={play}
         onCopy={copy}
         onPin={(id) => patch(id, { pinned: !find(id)?.pinned })}
@@ -390,33 +469,58 @@ export function App() {
         toast={toast}
       />
 
-      <main className="centre">
-        <div className="tabbar">
-          <Tabs tabs={tabs} find={find} activeTab={activeTab} onSelect={setSelectedId} onClose={close} onReorder={setTabs} />
-          <div className="spacer" />
-          {selected && !cannotResume(selected) && (
-            <button type="button" className="btn-secondary" onClick={() => newShell(selected.id)} title="Open a shell in this session's folder (⌘T)">
-              New shell
-            </button>
-          )}
-          {!detailsOpen && (
-            <button type="button" className="btn-secondary" onClick={() => setDetailsOpen(true)}>
-              Show details
-            </button>
-          )}
-        </div>
+      {/* One grid for both groups: each terminal stays mounted when its tab moves to the other side. */}
+      <main
+        className="centre"
+        ref={centreRef}
+        // The right group keeps at least 320 px, also when the window or the details panel takes room later.
+        style={{ gridTemplateColumns: split ? `${splitLeft ? `minmax(0, min(${splitLeft}px, calc(100% - 321px)))` : 'minmax(0, 1fr)'} 1px minmax(0, 1fr)` : 'minmax(0, 1fr)' }}
+        // Clicking into a group focuses it. (Not on focus events: terminals focus themselves as they start.)
+        onPointerDown={(e) => focusGroup(groupAt(e.target), false)}
+      >
+        {groups.map((g, gi) => (
+          <div key={`bar${gi}`} className="tabbar" data-group={gi} style={{ gridColumn: col(gi) }}>
+            <Tabs
+              tabs={g.tabs}
+              find={find}
+              activeTab={shown(gi)}
+              onSelect={select}
+              onClose={close}
+              onReorder={(ts) => setGroups((all) => all.map((x, i) => (i === gi ? { ...x, tabs: ts } : x)))}
+            />
+            <div className="spacer" />
+            {!detailsOpen && gi === groups.length - 1 && (
+              <button type="button" className="btn-secondary" onClick={() => setDetailsOpen(true)}>
+                Show details
+              </button>
+            )}
+          </div>
+        ))}
+        {split && (
+          <div
+            className="vsplit"
+            role="separator"
+            aria-orientation="vertical"
+            title="Drag to resize. Double-click to reset."
+            onPointerDown={startSplitResize}
+            onDoubleClick={() => setSplitLeft(saveSize(SPLIT_LEFT, undefined))}
+          />
+        )}
 
         {settings &&
           tabs.map((id) => {
             const s = find(id)
             const sp = spaces[id]
+            const gi = groupOf(groups, id)
             if (!s || !sp) return null
             return (
               <Workspace
                 key={sp.term}
+                group={gi}
+                column={col(gi)}
                 session={s}
                 space={sp}
-                visible={id === activeTab}
+                visible={id === shown(gi)}
                 font={settings.terminalFont}
                 fontSize={settings.terminalFontSize}
                 onPlay={() => play(id)}
@@ -433,7 +537,11 @@ export function App() {
               />
             )
           })}
-        {!activeTab && <NotOpen session={selected} onPlay={() => selected && play(selected.id)} />}
+        {!activeTab && (
+          <div className="pane-empty" data-group={focusedGroup} style={{ gridColumn: col(focusedGroup) }}>
+            <NotOpen session={selected} onPlay={() => selected && play(selected.id)} />
+          </div>
+        )}
       </main>
 
       {detailsOpen && (
@@ -443,6 +551,7 @@ export function App() {
           onChange={(p) => selected && patch(selected.id, p)}
           onPlay={() => selected && play(selected.id)}
           onCopy={() => selected && copy(selected.id)}
+          onNewShell={() => selected && newShell(selected.id)}
           onHide={() => setDetailsOpen(false)}
         />
       )}
