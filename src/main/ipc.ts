@@ -217,6 +217,7 @@ export async function setupIpc(
       { role: 'paste' },
     ]).popup({ window: w })
   })
+  ipcMain.handle('clipboard:read', () => clipboard.readText())
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
     if (typeof text === 'string' && text.length <= 1_000_000) void clipboard.writeText(text)
   })

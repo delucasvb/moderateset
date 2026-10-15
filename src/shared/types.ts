@@ -156,6 +156,8 @@ export interface Api {
   onFullscreen(cb: (on: boolean) => void): () => void
   /** Put text on the clipboard (a terminal program asked, via OSC 52). */
   writeClipboard(text: string): void
+  /** Text on the clipboard, e.g. to prefill a quick start's value. */
+  readClipboard(): Promise<string>
   /** Native right-click menu in a terminal: Copy (when text is selected) and Paste. */
   showTerminalMenu(hasSelection: boolean): void
   /** Native right-click menu for a session row. Status changes arrive via onSessions, other actions via onSessionAction. */

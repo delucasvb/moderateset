@@ -3,6 +3,7 @@ import type { QuickStart, Settings } from '../shared/types'
 import { api, tildify } from './format'
 import { CloseIcon } from './icons'
 import { PromptField } from './PromptField'
+import { placeholders } from '../shared/quickstart'
 
 interface Props {
   settings: Settings
@@ -91,6 +92,7 @@ function QuickStarts({ list, onChange }: { list: QuickStart[]; onChange: (l: Qui
     <div className="field quick-starts">
       <span>Quick starts</span>
       {list.length === 0 && <div className="hint">None yet. Add one here, or use “Save as quick start” in the New session dialog.</div>}
+      <div className="hint">Use {'{{name}}'} in a prompt for a value you give when starting it, e.g. /review-mr {'{{MR link}}'}.</div>
       {list.map((q, i) => (
         <QuickStartRow
           key={q.id}
@@ -164,6 +166,7 @@ function QuickStartRow({ q, shortcut, onChange, onUp, onDown, onRemove }: RowPro
         rows={2}
         placeholder="Opening prompt or /command (optional)"
       />
+      {placeholders(prompt).length > 0 && <div className="hint">Asks for: {placeholders(prompt).join(', ')}</div>}
     </div>
   )
 }

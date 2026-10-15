@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { Command, Meta, OpenTab, Session, Settings } from '../shared/types'
+import type { Command, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
+import { placeholders } from '../shared/quickstart'
+import { QuickStartDialog } from './QuickStartDialog'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
 import { api, cannotCopy, cannotResume, title } from './format'
@@ -326,6 +328,8 @@ export function App() {
     return true
   }
   const [newOpen, setNewOpen] = useState(false)
+  // Quick start whose values are being asked for.
+  const [asking, setAsking] = useState<QuickStart>()
   // Terminal whose find bar is open (Cmd+F with focus in a terminal).
   const [findTerm, setFindTerm] = useState<string>()
   // A find bar belongs to one terminal: switching sessions closes it.
@@ -401,6 +405,7 @@ export function App() {
     api.onQuickStart((i) => {
       const q = settings?.quickStarts[i]
       if (!q) return
+      if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
       void startSession(q.folder, q.prompt).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
     }),
   )
@@ -569,6 +574,14 @@ export function App() {
             settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt }] })
           }
           onClose={() => setNewOpen(false)}
+        />
+      )}
+      {asking && (
+        <QuickStartDialog
+          key={asking.id}
+          quickStart={asking}
+          onStart={(prompt) => startSession(asking.folder, prompt)}
+          onClose={() => setAsking(undefined)}
         />
       )}
       {settingsOpen && settings && <SettingsDialog settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}

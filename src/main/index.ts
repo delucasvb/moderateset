@@ -6,6 +6,7 @@ import { basename } from 'node:path'
 import { busy, closeAll } from './pty'
 
 import type { Command, QuickStart } from '../shared/types'
+import { placeholders } from '../shared/quickstart'
 
 let win: BrowserWindow | undefined
 /** Set once IPC is up: stop processes, save edits, exit. Safe to call twice. */
@@ -21,7 +22,7 @@ const tilde = (p: string) => (p.startsWith(homedir()) ? '~' + p.slice(homedir().
 /** Quick starts as menu items; the first nine get ⌥⌘1–9 (bound in the app menu, shown as hints elsewhere). */
 function quickStartItems(bind: boolean): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = quickStarts.map((q, i) => ({
-    label: q.name,
+    label: q.name + (placeholders(q.prompt).length ? '…' : ''), // "…": asks for values first
     sublabel: q.prompt.split('\n')[0].slice(0, 60) || tilde(q.folder),
     toolTip: `${q.prompt ? q.prompt.slice(0, 200) + '\n' : ''}in ${tilde(q.folder)}`,
     click: () => win?.webContents.send('quickstart:run', i),

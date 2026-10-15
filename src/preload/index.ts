@@ -32,6 +32,7 @@ const api: Api = {
   slashCommands: (folder) => ipcRenderer.invoke('commands:list', folder),
   askMarkDone: (title) => ipcRenderer.invoke('dialog:askMarkDone', title),
   onFullscreen: (cb) => listen<[boolean]>('window:fullscreen', cb),
+  readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   writeClipboard: (text) => ipcRenderer.send('clipboard:write', text),
   showTerminalMenu: (hasSelection) => void ipcRenderer.invoke('menu:terminal', hasSelection),
   showSessionMenu: (id) => void ipcRenderer.invoke('menu:session', id),
