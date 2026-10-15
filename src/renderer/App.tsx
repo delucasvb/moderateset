@@ -584,7 +584,7 @@ export function App() {
           onClose={() => setAsking(undefined)}
         />
       )}
-      {settingsOpen && settings && <SettingsDialog settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && settings && <SettingsDialog settings={settings} recentFolders={recentFolders} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
     </div>
   )
 }

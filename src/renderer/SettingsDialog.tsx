@@ -3,10 +3,13 @@ import type { QuickStart, Settings } from '../shared/types'
 import { api, tildify } from './format'
 import { CloseIcon } from './icons'
 import { PromptField } from './PromptField'
+import { FolderField } from './FolderField'
 import { placeholders } from '../shared/quickstart'
 
 interface Props {
   settings: Settings
+  /** Folders of existing sessions, most recent first: suggestions for quick-start folders. */
+  recentFolders: string[]
   onChange: (patch: Partial<Settings>) => void
   onClose: () => void
 }
@@ -14,7 +17,7 @@ interface Props {
 const dirOf = (file: string) => file.slice(0, file.lastIndexOf('/')) || '/'
 
 /** Changes apply and save at once, like the details panel. */
-export function SettingsDialog({ settings: s, onChange, onClose }: Props) {
+export function SettingsDialog({ settings: s, recentFolders, onChange, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
@@ -70,7 +73,7 @@ export function SettingsDialog({ settings: s, onChange, onClose }: Props) {
           <span>Ask to mark a session Done when closing its tab</span>
         </label>
 
-        <QuickStarts list={s.quickStarts} onChange={(quickStarts) => onChange({ quickStarts })} />
+        <QuickStarts list={s.quickStarts} recentFolders={recentFolders} onChange={(quickStarts) => onChange({ quickStarts })} />
 
         <div className="actions">
           <button type="button" className="btn-primary" onClick={() => ref.current?.close()}>Done</button>
@@ -81,7 +84,7 @@ export function SettingsDialog({ settings: s, onChange, onClose }: Props) {
 }
 
 /** Quick starts: one-click new sessions (the ▾ next to New session, and ⌥⌘1–9). */
-function QuickStarts({ list, onChange }: { list: QuickStart[]; onChange: (l: QuickStart[]) => void }) {
+function QuickStarts({ list, recentFolders, onChange }: { list: QuickStart[]; recentFolders: string[]; onChange: (l: QuickStart[]) => void }) {
   const update = (id: string, patch: Partial<QuickStart>) => onChange(list.map((q) => (q.id === id ? { ...q, ...patch } : q)))
   const move = (i: number, by: number) => {
     const l = [...list]
@@ -97,6 +100,7 @@ function QuickStarts({ list, onChange }: { list: QuickStart[]; onChange: (l: Qui
         <QuickStartRow
           key={q.id}
           q={q}
+          recentFolders={recentFolders}
           shortcut={i < 9 ? `⌥⌘${i + 1}` : undefined}
           onChange={(p) => update(q.id, p)}
           onUp={i > 0 ? () => move(i, -1) : undefined}
@@ -117,6 +121,7 @@ function QuickStarts({ list, onChange }: { list: QuickStart[]; onChange: (l: Qui
 
 interface RowProps {
   q: QuickStart
+  recentFolders: string[]
   shortcut?: string
   onChange: (p: Partial<QuickStart>) => void
   onUp?: () => void
@@ -125,7 +130,7 @@ interface RowProps {
 }
 
 /** Edits keep local state, so typing isn't disturbed while settings round-trip through main. */
-function QuickStartRow({ q, shortcut, onChange, onUp, onDown, onRemove }: RowProps) {
+function QuickStartRow({ q, recentFolders, shortcut, onChange, onUp, onDown, onRemove }: RowProps) {
   const [name, setName] = useState(q.name)
   const [folder, setFolder] = useState(q.folder)
   const [prompt, setPrompt] = useState(q.prompt)
@@ -144,16 +149,14 @@ function QuickStartRow({ q, shortcut, onChange, onUp, onDown, onRemove }: RowPro
           <CloseIcon />
         </button>
       </div>
-      <input
-        type="text"
-        className="mono"
+      <FolderField
         value={folder}
         placeholder="Folder, e.g. ~/repos/app"
         aria-label="Folder"
-        spellCheck={false}
-        onChange={(e) => {
-          setFolder(e.target.value)
-          if (/^[/~]/.test(e.target.value.trim())) onChange({ folder: e.target.value.trim() })
+        recentFolders={recentFolders}
+        onChange={(v) => {
+          setFolder(v)
+          if (/^[/~]/.test(v.trim())) onChange({ folder: v.trim().replace(/(.)\/+$/, '$1') })
         }}
       />
       <PromptField
