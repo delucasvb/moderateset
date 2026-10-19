@@ -4,7 +4,7 @@ import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { ago, api, cannotCopy, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
-import { CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
+import { CloseIcon, CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 
 const DONE_HEIGHT = 'doneHeight'
@@ -70,7 +70,30 @@ export function SessionList({ searchRef, ...p }: Props) {
         <label className="search">
           <SearchIcon />
           <span className="sr-only">Search sessions</span>
-          <input ref={searchRef} type="text" placeholder="Search sessions" value={p.query} onChange={(e) => p.onQuery(e.target.value)} />
+          <input
+            ref={searchRef}
+            type="text"
+            placeholder="Search sessions"
+            value={p.query}
+            onChange={(e) => p.onQuery(e.target.value)}
+            // Esc clears, as in macOS search fields.
+            onKeyDown={(e) => e.key === 'Escape' && p.query && p.onQuery('')}
+          />
+          {p.query && (
+            <button
+              type="button"
+              className="search-clear"
+              aria-label="Clear search"
+              title="Clear search (Esc)"
+              onMouseDown={(e) => e.preventDefault()} // keep focus in the field
+              onClick={() => {
+                p.onQuery('')
+                searchRef.current?.focus()
+              }}
+            >
+              <CloseIcon />
+            </button>
+          )}
         </label>
       </div>
       <div className="sidebar-head">

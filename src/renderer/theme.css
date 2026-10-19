@@ -43,7 +43,9 @@ input, textarea, select { font: inherit; }
 .sidebar-top .search { flex-grow: 1; min-width: 0; }
 .sidebar-head { padding: 12px 20px; display: flex; flex-direction: column; gap: 12px; }
 .search { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: var(--bg-input); border: 1px solid var(--border-input); border-radius: 8px; }
-.search input { flex-grow: 1; border: none; outline: none; background: transparent; color: var(--text); }
+.search input { flex-grow: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text); }
+.search-clear { flex-shrink: 0; width: 20px; height: 20px; margin-right: -4px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: transparent; color: var(--text-muted); }
+.search-clear:hover { background: var(--border-input); color: var(--text); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { height: 30px; padding: 0 10px; border-radius: 15px; font-size: 12px; border: 1px solid var(--border-input); background: var(--bg-input); color: var(--text-strong-muted); }
 .chip[aria-pressed='true'] { background: var(--text); border-color: var(--text); color: var(--bg-sidebar); }

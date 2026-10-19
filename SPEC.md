@@ -175,6 +175,7 @@ cd '<cwd>' && claude --resume <session-id>
 - Ranking: name and auto title weigh most, then description, then the rest
 - The status filter combines with the search text
 - Covers all sessions, including Done ones hidden by the setting
+- A × in the field (shown while it has text) clears it; so does Esc
 
 **Ordering**
 
