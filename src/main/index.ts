@@ -129,7 +129,7 @@ function createWindow(): void {
     if (confirmed || sessions + commands.length === 0) return
     e.preventDefault()
     const what = [
-      sessions ? `Claude is working in ${plural(sessions, 'session')}` : '',
+      sessions ? `An agent is working in ${plural(sessions, 'session')}` : '',
       commands.length ? `${[...new Set(commands)].join(', ')} ${commands.length === 1 ? 'is' : 'are'} running in ${plural(commands.length, 'shell')}` : '',
     ]
     const answer = dialog.showMessageBoxSync(win!, {
@@ -138,7 +138,7 @@ function createWindow(): void {
       defaultId: 1,
       cancelId: 1,
       message: what.filter(Boolean).join(', and '),
-      detail: `Quitting interrupts ${sessions + commands.length === 1 ? 'it' : 'them'}. Your tabs reopen next time and Claude sessions resume.`,
+      detail: `Quitting interrupts ${sessions + commands.length === 1 ? 'it' : 'them'}. Your tabs reopen next time and sessions resume.`,
     })
     if (answer !== 0) return
     confirmed = true

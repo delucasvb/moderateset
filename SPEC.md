@@ -2,6 +2,12 @@
 
 Sep 24, 2026 · @Luke
 
+## Codex support (Oct 21, 2026)
+
+The app also browses and resumes Codex sessions. New sessions and quick starts choose Claude Code or Codex; existing installations and presets keep Claude Code as their default. Settings adds a default agent, a Codex history folder (normally `~/.codex/sessions`, respecting `CODEX_HOME` when present), and a Codex command (default `codex`, supporting `caveman codex`). The configured command applies to new sessions, resume, and copied commands.
+
+Codex rollout files under dated folders are read-only, with their parsing confined to `src/main/history/`. Real prompts and assistant text are indexed without injected instructions or duplicate events, and subagents are hidden. Codex ids are namespaced as `codex:<UUID>` in app data. Codex assigns new session ids itself; the app uses its per-launch originator marker to move the pending tab and metadata to the real id. The app adds `--no-daemon` so the terminal owns its server and the launch marker is preserved (verified with Codex CLI 0.163.0). The existing tab/continuation mechanism handles this without restarting the process. All existing process-uniqueness, copy-while-running, atomic metadata storage, shell quoting, and renderer-isolation rules also apply to Codex. Claude-only slash-command suggestions stay scoped to Claude.
+
 ## Purpose and scope
 
 Moderateset is a small Mac app that lists every Claude Code session on this machine, lets me label and find them, and resumes one in a built-in terminal tab with a single click.

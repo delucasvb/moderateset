@@ -1,4 +1,5 @@
 import type { Api, Session, Status } from '../shared/types'
+import { providerName } from '../shared/types'
 
 export const api = (window as unknown as { api: Api }).api
 
@@ -28,7 +29,7 @@ export const tildify = (p = ''): string => (api.home && (p === api.home || p.sta
 
 /** Why Play and Copy are unavailable, or undefined when they work. */
 export const cannotResume = (s: Session): string | undefined =>
-  s.historyMissing ? 'Claude Code history for this session is missing' : !s.cwdExists ? 'Folder no longer exists' : undefined
+  s.historyMissing ? `${providerName(s.provider)} history for this session is missing` : !s.cwdExists ? 'Folder no longer exists' : undefined
 
 export function ago(iso?: string): string {
   if (!iso) return ''

@@ -49,7 +49,7 @@ export function Workspace(p: Props) {
       <div className="claude-area">
         {claude ? (
           <>
-            <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} claude />
+            <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} provider={p.session.provider} />
             {p.find === p.space.term && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}
           </>
         ) : (
@@ -95,7 +95,7 @@ export function Workspace(p: Props) {
         {/* Always mounted, hidden when collapsed: keeps each shell's scrollback. */}
         <div className="shell-body" hidden={!open}>
           {shells.map((id) => (
-            <TerminalView key={id} id={id} active={p.visible && open && id === activeShell} font={p.font} fontSize={p.fontSize} claude={false} />
+            <TerminalView key={id} id={id} active={p.visible && open && id === activeShell} font={p.font} fontSize={p.fontSize} provider="shell" />
           ))}
           {p.find && shells.includes(p.find) && <FindBar key={p.find} termId={p.find} onClose={p.onCloseFind} />}
         </div>

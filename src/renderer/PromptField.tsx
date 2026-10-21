@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { SlashCommand } from '../shared/types'
+import type { Provider, SlashCommand } from '../shared/types'
 import { api } from './format'
 
 interface Props {
@@ -7,6 +7,7 @@ interface Props {
   onChange: (v: string) => void
   /** Folder whose own .claude commands are suggested too. */
   folder?: string
+  provider?: Provider
   rows?: number
   placeholder?: string
   /** ⌘↩ */
@@ -17,7 +18,7 @@ interface Props {
 const TYPING = /^\/([\w:.-]*)$/
 
 /** Multi-line prompt with slash-command autocomplete: type "/" at the start for suggestions. */
-export function PromptField({ value, onChange, folder, rows = 9, placeholder, onSubmit }: Props) {
+export function PromptField({ value, onChange, folder, provider = 'claude', rows = 9, placeholder, onSubmit }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const [commands, setCommands] = useState<SlashCommand[]>([])
   const [caret, setCaret] = useState(0)
@@ -27,13 +28,14 @@ export function PromptField({ value, onChange, folder, rows = 9, placeholder, on
 
   // Load suggestions for this folder (also picks up commands added since). Debounced while the folder is typed.
   useEffect(() => {
+    if (provider !== 'claude') return
     let live = true
     const t = setTimeout(() => void api.slashCommands(folder).then((c) => live && setCommands(c)), 150)
     return () => {
       live = false
       clearTimeout(t)
     }
-  }, [folder])
+  }, [folder, provider])
 
   const typed = TYPING.exec(value.slice(0, caret))?.[1]
   const q = typed?.toLowerCase() ?? ''
@@ -41,7 +43,7 @@ export function PromptField({ value, onChange, folder, rows = 9, placeholder, on
     typed === undefined
       ? []
       : [...commands.filter((c) => c.name.startsWith(q)), ...commands.filter((c) => !c.name.startsWith(q) && c.name.includes(q))].slice(0, 8)
-  const open = focused && !dismissed && matches.length > 0 && !(matches.length === 1 && matches[0].name === q)
+  const open = provider === 'claude' && focused && !dismissed && matches.length > 0 && !(matches.length === 1 && matches[0].name === q)
   const cur = Math.min(hi, matches.length - 1)
 
   const accept = (c: SlashCommand) => {

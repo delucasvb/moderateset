@@ -3,7 +3,7 @@
 // even when Claude Code continues the conversation under a new session id (see followSession).
 import { spawn, type IPty } from 'node-pty'
 import { basename } from 'node:path'
-import { shellQuote } from '../shared/resume'
+import { sessionCommand } from '../shared/resume'
 
 const ptys = new Map<string, IPty>()
 /** Session each Claude Code terminal runs. */
@@ -16,7 +16,7 @@ export const SHELL_TERM = /^(.+):shell:\d+$/
 
 // Set by a parent Claude Code session (e.g. when this app is started from one); would confuse the child.
 // CLAUDE_CODE_CHILD_SESSION in particular turns off transcript saving, so the session wouldn't reach history.
-const DROP_ENV = /^(ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_CHILD_SESSION$)/
+const DROP_ENV = /^(ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_CHILD_SESSION$|CODEX_THREAD_ID$|CODEX_INTERNAL_ORIGINATOR_OVERRIDE$)/
 
 function env(): Record<string, string> {
   const out: Record<string, string> = {}
@@ -37,20 +37,23 @@ export interface PtyEvents {
 export function openPty(
   termId: string,
   sessionId: string,
-  kind: 'claude' | 'new' | 'shell',
+  kind: 'resume' | 'new' | 'shell',
   cwd: string,
   cols: number,
   rows: number,
   on: PtyEvents,
   prompt?: string,
-): void {
-  if (ptys.has(termId)) return
+  codexCommand = 'codex',
+): boolean {
+  if (ptys.has(termId)) return true
+  if (kind !== 'shell' && isRunning(sessionId)) return false
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
   const shell = process.env.SHELL || '/bin/zsh'
-  const opening = prompt ? ` ${shellQuote(prompt)}` : ''
-  const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}${opening}`, shell: '' }[kind]
-  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec claude ${claude}`]
-  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
+  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec ${sessionCommand(sessionId, kind === 'new', prompt, codexCommand)}`]
+  const childEnv = env()
+  // shortcut: Codex has no --session-id; use its originator marker until it offers a public launch id.
+  if (kind === 'new' && sessionId.startsWith('codex:')) childEnv.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = `moderateset-${sessionId.slice(6)}`
+  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: childEnv })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
   p.onData((d) => {
@@ -63,6 +66,7 @@ export function openPty(
     sessionOf.delete(termId)
     on.exit(termId, exitCode)
   })
+  return true
 }
 
 export const writePty = (id: string, data: string) => ptys.get(id)?.write(data)

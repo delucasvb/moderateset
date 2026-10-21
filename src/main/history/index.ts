@@ -1,6 +1,6 @@
 // The only module that knows Claude Code's undocumented .jsonl session format.
 // Layout: <historyDir>/<encoded-cwd>/<session-id>.jsonl, one JSON object per line.
-import { watch } from 'node:fs'
+import { existsSync, watch } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { HistoryInfo, TranscriptEntry } from '../../shared/types'
@@ -94,6 +94,7 @@ export function parseSession(id: string, text: string): HistoryInfo | undefined 
   if (!cwd || !firstPrompt || !isFinite(min)) return
   return {
     id,
+    provider: 'claude',
     cwd,
     gitBranch: gitBranch && gitBranch !== 'HEAD' ? gitBranch : undefined,
     firstPrompt,
@@ -195,8 +196,21 @@ export function watchHistory(dir: string, onChange: () => void, delayMs = 300): 
       clearTimeout(timer)
       w.close()
     }
-  } catch {
-    // ponytail: missing folder is not watched; the settings dialog (milestone 5) re-watches after a change.
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      // A first-ever CLI session creates the history folder after the app starts.
+      let stop = () => {}
+      const retry = setInterval(() => {
+        if (!existsSync(dir)) return
+        clearInterval(retry)
+        stop = watchHistory(dir, onChange, delayMs)
+        onChange()
+      }, 1000)
+      return () => {
+        clearInterval(retry)
+        stop()
+      }
+    }
     return () => {}
   }
 }

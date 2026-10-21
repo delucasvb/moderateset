@@ -1,0 +1,133 @@
+// Codex rollout history is read-only. Keep its undocumented format confined to history/.
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { HistoryInfo, TranscriptEntry } from '../../shared/types'
+import type { HistoryCache } from './index'
+
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const FILE = new RegExp(`^rollout-.*-(${UUID})\\.jsonl$`, 'i')
+const ID = new RegExp(`^codex:(${UUID})$`, 'i')
+const ORIGIN = new RegExp(`^moderateset-(${UUID})$`, 'i')
+
+interface RecordLine {
+  type?: string
+  timestamp?: string
+  payload?: {
+    id?: string
+    cwd?: string
+    timestamp?: string
+    originator?: string
+    source?: unknown
+    git?: { branch?: string }
+    type?: string
+    message?: string
+    turn_id?: string
+    item?: { type?: string; id?: string; content?: { type?: string; text?: string }[] }
+    role?: string
+    content?: { type?: string; text?: string }[]
+  }
+}
+
+function records(text: string): RecordLine[] {
+  return text.split('\n').flatMap((line) => {
+    try {
+      const o = JSON.parse(line)
+      return o && typeof o === 'object' && o.payload && typeof o.payload === 'object' ? [o] : []
+    } catch {
+      return [] // blank or partially written last line
+    }
+  })
+}
+
+function transcript(lines: RecordLine[]): TranscriptEntry[] {
+  // User events omit injected developer/environment text also stored as response_item.
+  const completedTurns = new Set(lines.filter((o) => o.type === 'event_msg' && o.payload?.type === 'item_completed' && o.payload.item?.type === 'UserMessage').map((o) => o.payload!.turn_id).filter(Boolean))
+  const userIds = new Set<string>()
+  return lines.flatMap((o): TranscriptEntry[] => {
+    const p = o.payload!
+    if (o.type === 'event_msg' && p.type === 'user_message' && !completedTurns.has(p.turn_id) && typeof p.message === 'string' && p.message.trim())
+      return [{ role: 'user', text: p.message, timestamp: o.timestamp }]
+    if (o.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'UserMessage') {
+      const item = p.item
+      if (!Array.isArray(item.content) || (item.id && userIds.has(item.id))) return []
+      const text = item.content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n\n')
+      if (!text.trim()) return []
+      if (item.id) userIds.add(item.id)
+      return [{ role: 'user', text, timestamp: o.timestamp }]
+    }
+    if (o.type !== 'response_item' || p.type !== 'message' || p.role !== 'assistant' || !Array.isArray(p.content)) return []
+    const text = p.content.filter((b) => b?.type === 'output_text' && typeof b.text === 'string').map((b) => b.text).join('\n\n')
+    return text.trim() ? [{ role: 'assistant', text, timestamp: o.timestamp }] : []
+  })
+}
+
+export const parseCodexTranscript = (text: string): TranscriptEntry[] => transcript(records(text))
+
+export function parseCodexSession(id: string, text: string): HistoryInfo | undefined {
+  const lines = records(text)
+  const meta = lines.find((o) => o.type === 'session_meta')?.payload
+  if (!ID.test(id) || meta?.id !== id.slice(6) || typeof meta.cwd !== 'string' || !meta.cwd.startsWith('/')) return
+  if (meta.source === 'subagent' || (typeof meta.source === 'object' && meta.source !== null && 'subagent' in meta.source)) return
+  const entries = transcript(lines)
+  const firstPrompt = entries.find((e) => e.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 500)
+  const startedAs = typeof meta.originator === 'string' ? ORIGIN.exec(meta.originator)?.[1] : undefined
+  // Include app-created sessions before the first prompt, so a tab can acquire its real id immediately.
+  if (!firstPrompt && !startedAs) return
+  const timestamps = [meta.timestamp, ...lines.map((o) => o.timestamp)].map((t) => typeof t === 'string' ? Date.parse(t) : NaN).filter(Number.isFinite)
+  if (!timestamps.length) return
+  const branch = meta.git?.branch
+  return {
+    id, provider: 'codex', cwd: meta.cwd,
+    firstPrompt: firstPrompt ?? '',
+    gitBranch: typeof branch === 'string' && branch !== 'HEAD' ? branch : undefined,
+    createdAt: new Date(timestamps.reduce((a, b) => Math.min(a, b))).toISOString(),
+    lastActiveAt: new Date(timestamps.reduce((a, b) => Math.max(a, b))).toISOString(),
+    messageCount: entries.length,
+    ...(startedAs && { startedAs: `codex:${startedAs}` }),
+  }
+}
+
+async function files(dir: string): Promise<{ path: string; id: string }[]> {
+  const out: { path: string; id: string }[] = []
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...await files(path))
+    else if (entry.isFile()) {
+      const id = FILE.exec(entry.name)?.[1]
+      if (id) out.push({ path, id: `codex:${id}` })
+    }
+  }
+  return out
+}
+
+export async function scanCodexHistory(dir: string, cache: HistoryCache = new Map()): Promise<HistoryInfo[]> {
+  const byId = new Map<string, HistoryInfo>()
+  const seen = new Set<string>()
+  for (const { path, id } of await files(dir)) {
+    try {
+      const st = await stat(path)
+      let hit = cache.get(path)
+      if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) {
+        hit = { mtimeMs: st.mtimeMs, size: st.size, info: parseCodexSession(id, await readFile(path, 'utf8')) }
+        cache.set(path, hit)
+      }
+      seen.add(path)
+      const prev = byId.get(id)
+      if (hit.info && (!prev || hit.info.lastActiveAt > prev.lastActiveAt)) byId.set(id, hit.info)
+    } catch {
+      // A session may disappear during a scan.
+    }
+  }
+  for (const path of cache.keys()) if (!seen.has(path)) cache.delete(path)
+  return [...byId.values()]
+}
+
+export async function readCodexTranscript(dir: string, id: string): Promise<TranscriptEntry[]> {
+  if (!ID.test(id)) return []
+  for (const file of await files(dir)) {
+    if (file.id !== id) continue
+    const text = await readFile(file.path, 'utf8').catch(() => undefined)
+    if (text !== undefined) return parseCodexTranscript(text)
+  }
+  return []
+}

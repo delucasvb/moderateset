@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { QuickStart, Settings } from '../shared/types'
+import type { Provider, QuickStart, Settings } from '../shared/types'
 import { api, tildify } from './format'
 import { CloseIcon } from './icons'
 import { PromptField } from './PromptField'
@@ -38,11 +38,36 @@ export function SettingsDialog({ settings: s, recentFolders, onChange, onClose }
         <span>Settings</span>
       </div>
       <div className="details-body">
+        <label className="field">
+          <span>Default agent for new sessions</span>
+          <select value={s.defaultProvider} onChange={(e) => onChange({ defaultProvider: e.target.value as Provider })}>
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Codex command</span>
+          <input className="mono" type="text" defaultValue={s.codexCommand} placeholder="codex" onBlur={(e) => {
+            onChange({ codexCommand: e.target.value })
+            e.target.value = e.target.value.trim() || 'codex'
+          }} />
+          <div className="hint">For example: caveman codex. Used for new sessions, resume, and copied commands. Runs in your login shell; quote executable paths containing spaces.</div>
+        </label>
         <div className="field">
           <span>Claude Code history folder</span>
           <div className="path-row">
             <span className="mono">{tildify(s.historyDir)}</span>
             <button type="button" className="btn-secondary" onClick={pickHistory}>Choose…</button>
+          </div>
+        </div>
+        <div className="field">
+          <span>Codex history folder</span>
+          <div className="path-row">
+            <span className="mono">{tildify(s.codexHistoryDir)}</span>
+            <button type="button" className="btn-secondary" onClick={async () => {
+              const dir = await api.pickFolder('Codex history folder', s.codexHistoryDir)
+              if (dir) onChange({ codexHistoryDir: dir })
+            }}>Choose…</button>
           </div>
         </div>
         <div className="field">
@@ -149,6 +174,13 @@ function QuickStartRow({ q, recentFolders, shortcut, onChange, onUp, onDown, onR
           <CloseIcon />
         </button>
       </div>
+      <label className="field">
+        <span>Agent</span>
+        <select value={q.provider ?? 'claude'} onChange={(e) => onChange({ provider: e.target.value as Provider })}>
+          <option value="claude">Claude Code</option>
+          <option value="codex">Codex</option>
+        </select>
+      </label>
       <FolderField
         value={folder}
         placeholder="Folder, e.g. ~/repos/app"
@@ -166,6 +198,7 @@ function QuickStartRow({ q, recentFolders, shortcut, onChange, onUp, onDown, onR
           onChange({ prompt: v })
         }}
         folder={folder}
+        provider={q.provider}
         rows={2}
         placeholder="Opening prompt or /command (optional)"
       />

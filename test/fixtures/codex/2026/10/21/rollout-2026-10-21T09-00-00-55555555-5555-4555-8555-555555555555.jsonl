@@ -1,0 +1,14 @@
+{"timestamp":"2026-10-21T09:00:00.000Z","type":"session_meta","payload":{"id":"55555555-5555-4555-8555-555555555555","timestamp":"2026-10-21T09:00:00.000Z","cwd":"/Users/alex/repos/demo","originator":"moderateset-66666666-6666-4666-8666-666666666666","source":"cli","git":{"branch":"feat/codex"}}}
+{"timestamp":"2026-10-21T09:00:01.000Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"Injected instructions"}]}}
+{"timestamp":"2026-10-21T09:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>injected</environment_context>"}]}}
+{"timestamp":"2026-10-21T09:00:04.000Z","type":"event_msg","payload":{"type":"user_message","message":"Add Codex support\nKeep Claude working"}}
+{"timestamp":"2026-10-21T09:00:04.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Add Codex support\nKeep Claude working"}]}}
+{"timestamp":"2026-10-21T09:00:05.000Z","type":"response_item","payload":{"type":"reasoning","summary":[{"text":"hidden reasoning"}]}}
+{"timestamp":"2026-10-21T09:00:06.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{}"}}
+{"timestamp":"2026-10-21T09:00:07.000Z","type":"response_item","payload":{"type":"function_call_output","output":"tool output"}}
+{"timestamp":"2026-10-21T09:00:08.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Added support."},{"type":"output_text","text":"Claude still works."}]}}
+{"timestamp":"2026-10-21T09:00:08.000Z","type":"event_msg","payload":{"type":"agent_message","message":"Added support.\n\nClaude still works."}}
+{"timestamp":"2026-10-21T09:00:09.000Z","type":"event_msg","payload":{"type":"user_message","message":"Now run tests"}}
+null
+{"timestamp":"2026-10-21T09:00:10.000Z","type":"event_msg","payload":{"type":"task_complete"}}
+{"type":

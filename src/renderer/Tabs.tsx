@@ -50,7 +50,7 @@ function Tab({ id, s, active, onSelect, onClose, onMenu }: { id: string; s: Sess
       <button type="button" className="tab-title" onClick={() => onSelect(id)}>
         {title(s)}
       </button>
-      <button type="button" className="tab-close" onClick={() => onClose(id)} aria-label="Close tab" title="Close tab (ends Claude Code and its shells)">
+      <button type="button" className="tab-close" onClick={() => onClose(id)} aria-label="Close tab" title="Close tab (ends the agent and its shells)">
         <CloseIcon />
       </button>
     </div>

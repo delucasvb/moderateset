@@ -38,7 +38,7 @@ test('cleanPatch keeps only known, well-typed fields', () => {
 })
 
 const h = (id: string, createdAt: string): HistoryInfo => ({
-  id, cwd: `/r/${id}`, firstPrompt: id, createdAt, lastActiveAt: createdAt, messageCount: 1,
+  id, provider: 'claude', cwd: `/r/${id}`, firstPrompt: id, createdAt, lastActiveAt: createdAt, messageCount: 1,
 })
 
 test('merge: defaults, history missing, cwd check', () => {
@@ -64,7 +64,7 @@ test('merge order: pinned first; unordered (newest first) above ordered', () => 
   expect(merge(history, meta, () => true).map((s) => s.id)).toEqual(['p', 'new', 'mid', 'old', 'o2', 'o1'])
 })
 
-const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false, askDoneOnClose: true, quickStarts: [], openTabs: [] }
+const DEF = { historyDir: '/h/.claude/projects', codexHistoryDir: '/h/.codex/sessions', codexCommand: 'codex', defaultProvider: 'claude' as const, metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false, askDoneOnClose: true, quickStarts: [], openTabs: [] }
 
 test('cleanSettings: keeps valid values, falls back on bad ones', () => {
   expect(cleanSettings({ historyDir: '/x/', terminalFontSize: 15.4, hideDone: true, junk: 1 }, DEF, '/h/.claude')).toEqual({ ...DEF, historyDir: '/x', terminalFontSize: 15, hideDone: true })
@@ -78,7 +78,7 @@ test('cleanSettings: metadata file may never live in Claude Code\'s folder', () 
 })
 
 test('merge: new sessions show until their history arrives', () => {
-  const n = { id: 'n1', cwd: '/r/n1', createdAt: '2026-09-01' }
+  const n = { id: 'n1', provider: 'claude' as const, cwd: '/r/n1', createdAt: '2026-09-01' }
   const [s] = merge([], { n1: { status: 'In Progress' } }, () => true, [n])
   expect(s).toMatchObject({ id: 'n1', isNew: true, historyMissing: false, status: 'In Progress', lastActiveAt: '2026-09-01' })
   const merged = merge([h('n1', '2026-09-01')], { n1: { status: 'In Progress' } }, () => true, [n])
@@ -144,4 +144,28 @@ test('carryMeta: labels move to the newest session; what it already has wins', (
   expect(carryMeta(meta, next)).toBe(true)
   expect(meta).toEqual({ new: { name: 'Pulse', status: 'Done', pinned: true, notes: 'n' } })
   expect(carryMeta(meta, next)).toBe(false)
+})
+
+test('Codex settings migrate old files, validate inputs, and retain command prefixes', () => {
+  expect(cleanSettings({}, DEF, '/h/.claude')).toEqual(DEF)
+  expect(cleanSettings({ defaultProvider: 'codex', codexCommand: '  caveman codex  ', codexHistoryDir: '/custom/sessions/' }, DEF, '/h/.claude'))
+    .toMatchObject({ defaultProvider: 'codex', codexCommand: 'caveman codex', codexHistoryDir: '/custom/sessions' })
+  expect(cleanSettings({ defaultProvider: 'unknown', codexCommand: '\n', codexHistoryDir: 'relative' }, DEF, '/h/.claude')).toEqual(DEF)
+  expect(cleanSettings({ codexCommand: 'codex\necho bad' }, DEF, '/h/.claude').codexCommand).toBe('codex')
+  for (const metaFile of ['/h/.codex/sessions.json', '/custom/history/sessions.json'])
+    expect(cleanSettings({ metaFile, codexHistoryDir: '/custom/history' }, DEF, '/h/.claude').metaFile).toBe(DEF.metaFile)
+  expect(cleanSettings({ quickStarts: [{ id: 'c', name: 'Codex', folder: '/repo', prompt: '', provider: 'codex' }] }, DEF, '/h/.claude').quickStarts[0].provider).toBe('codex')
+})
+
+test('Codex id handoff preserves metadata and tab aliases without duplicating the new session', () => {
+  const startedAs = 'codex:temporary'
+  const info: HistoryInfo = { ...h('codex:real', '2026-10-01'), provider: 'codex', startedAs }
+  const meta = { [startedAs]: { name: 'My task', notes: 'Keep me' } }
+  const next = continuations([info])
+  expect(latestOf(startedAs, next)).toBe(info.id)
+  expect(carryMeta(meta, next)).toBe(true)
+  const list = merge([info], meta, () => true, [{ id: startedAs, provider: 'codex', cwd: '/repo', createdAt: info.createdAt }])
+  expect(list).toHaveLength(1)
+  expect(list[0]).toMatchObject({ id: info.id, provider: 'codex', name: 'My task', notes: 'Keep me', continuedFrom: [startedAs] })
+  expect(merge([], meta, () => true)[0]).toMatchObject({ provider: 'codex', historyMissing: true, notes: 'Keep me' })
 })

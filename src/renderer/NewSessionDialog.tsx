@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { tildify } from './format'
 import { FolderField } from './FolderField'
 import { PromptField } from './PromptField'
+import { providerName, type Provider } from '../shared/types'
 
 interface Props {
   /** Folder to start with, e.g. the last one used. */
   initialFolder: string
+  initialProvider: Provider
   /** Folders of existing sessions, most recent first; suggested when they match what's typed. */
   recentFolders: string[]
-  onStart: (folder: string, prompt: string) => Promise<boolean>
+  onStart: (folder: string, prompt: string, provider: Provider) => Promise<boolean>
   /** Save the folder and prompt as a quick start under `name`. */
-  onSaveQuickStart: (name: string, folder: string, prompt: string) => void
+  onSaveQuickStart: (name: string, folder: string, prompt: string, provider: Provider) => void
   onClose: () => void
 }
 
@@ -18,19 +20,20 @@ interface Props {
 const suggestName = (folder: string, prompt: string) =>
   prompt.trim().split(/\s+/).slice(0, 4).join(' ').slice(0, 40) || folder.replace(/\/+$/, '').split('/').pop() || folder
 
-/** Folder (with autocomplete) and an optional opening prompt for a new Claude Code session. */
-export function NewSessionDialog({ initialFolder, recentFolders, onStart, onSaveQuickStart, onClose }: Props) {
+/** Agent, folder (with autocomplete) and optional opening prompt for a new session. */
+export function NewSessionDialog({ initialFolder, initialProvider, recentFolders, onStart, onSaveQuickStart, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const [folder, setFolder] = useState(tildify(initialFolder))
   const [prompt, setPrompt] = useState('')
+  const [provider, setProvider] = useState(initialProvider)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [quickName, setQuickName] = useState<string>() // shown while naming a new quick start
   const [savedQuick, setSavedQuick] = useState(false)
   const saveQuick = () => {
     if (!quickName?.trim() || !folder.trim()) return
-    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt)
+    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, provider)
     setQuickName(undefined)
     setSavedQuick(true)
   }
@@ -43,7 +46,7 @@ export function NewSessionDialog({ initialFolder, recentFolders, onStart, onSave
   const start = async () => {
     if (!folder.trim() || busy) return
     setBusy(true)
-    const ok = await onStart(folder.trim(), prompt)
+    const ok = await onStart(folder.trim(), prompt, provider)
     setBusy(false)
     if (ok) ref.current?.close()
     else setError('Folder not found')
@@ -61,6 +64,13 @@ export function NewSessionDialog({ initialFolder, recentFolders, onStart, onSave
           <span>New session</span>
         </div>
         <div className="details-body">
+          <label className="field">
+            <span>Agent</span>
+            <select value={provider} onChange={(e) => setProvider(e.target.value as Provider)}>
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option>
+            </select>
+          </label>
           <label className="field">
             <span>Folder</span>
             <FolderField
@@ -81,10 +91,11 @@ export function NewSessionDialog({ initialFolder, recentFolders, onStart, onSave
               value={prompt}
               onChange={setPrompt}
               folder={folder}
-              placeholder="Leave empty to type your first prompt in Claude Code. Type / for commands."
+              provider={provider}
+              placeholder={`Leave empty to type your first prompt in ${providerName(provider)}.`}
               onSubmit={() => void start()}
             />
-            <div className="hint">⌘↩ to start. / at the start suggests commands.</div>
+            <div className="hint">⌘↩ to start.{provider === 'claude' && ' / at the start suggests commands.'}</div>
           </div>
           {quickName !== undefined && (
             <div className="field save-quick">

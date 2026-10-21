@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
 import { api } from './format'
 import { remapKey } from './keys'
+import type { Provider } from '../shared/types'
 import { decodeOsc52, findUrls } from './termText'
 
 const terms = new Map<string, { term: XTerm; fit: FitAddon; search: SearchAddon }>()
@@ -69,8 +70,8 @@ interface Props {
   active: boolean
   font: string
   fontSize: number
-  /** Claude Code key mappings (Shift+Enter inserts a newline). Off for plain shells. */
-  claude: boolean
+  /** Agent key mappings; shells keep their word-navigation shortcuts. */
+  provider: Provider | 'shell'
 }
 
 /** One terminal. Stays mounted while hidden so scrollback survives switching. Focuses itself when it starts. */
@@ -103,14 +104,14 @@ function urlLinks(term: XTerm, el: HTMLElement): ILinkProvider {
   }
 }
 
-export function TerminalView({ id, active, font, fontSize, claude }: Props) {
+export function TerminalView({ id, active, font, fontSize, provider }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   // Options at creation time; font changes later go through the effect below.
-  const initial = useRef({ font, fontSize, claude })
+  const initial = useRef({ font, fontSize, provider })
 
   useEffect(() => {
     const el = ref.current!
-    const { font, fontSize, claude } = initial.current
+    const { font, fontSize, provider } = initial.current
     const term = new XTerm({
       fontFamily: font,
       fontSize,
@@ -141,7 +142,7 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
     const search = new SearchAddon()
     term.loadAddon(search)
     term.attachCustomKeyEventHandler((e) => {
-      const seq = remapKey(e, claude)
+      const seq = remapKey(e, provider)
       if (seq === undefined) return true
       if (e.type === 'keydown') api.pty.write(id, seq)
       return false

@@ -169,7 +169,7 @@ export function FindBar({ termId, sessionId, onClose }: Props) {
                 setSel(0)
                 input.current?.focus()
               }}
-              title={s === 'screen' ? 'What the terminal shows, with its scrollback' : 'The whole conversation from Claude Code’s history: your prompts and its replies'}
+              title={s === 'screen' ? 'What the terminal shows, with its scrollback' : 'The whole conversation from the session history: your prompts and its replies'}
             >
               {s === 'screen' ? 'Screen' : 'Transcript'}
             </button>
@@ -182,7 +182,7 @@ export function FindBar({ termId, sessionId, onClose }: Props) {
           {hits.map((h, i) => (
             <li key={h.index} role="option" aria-selected={i === cur} className={i === cur ? 'hi' : ''} onMouseEnter={() => setSel(i)} onClick={() => setReading(h.entry)}>
               <span className="find-who">
-                {h.entry.role === 'user' ? 'You' : 'Claude'} · {when(h.entry.timestamp)}
+                {h.entry.role === 'user' ? 'You' : 'Assistant'} · {when(h.entry.timestamp)}
                 {h.matches > 1 ? ` · ${h.matches}×` : ''}
               </span>
               <span className="find-snippet">
@@ -194,7 +194,7 @@ export function FindBar({ termId, sessionId, onClose }: Props) {
           ))}
         </ul>
       )}
-      {scope === 'transcript' && transcript?.length === 0 && <div className="find-empty">No conversation saved yet: Claude Code writes it after the first prompt.</div>}
+      {scope === 'transcript' && transcript?.length === 0 && <div className="find-empty">No conversation saved yet.</div>}
 
       {reading && pattern instanceof RegExp && <Reader
           entry={reading}
@@ -220,7 +220,7 @@ function Reader({ entry, pattern, onClose }: { entry: TranscriptEntry; pattern: 
     <dialog ref={ref} className="settings reader" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>
       <div className="details-head">
         <span>
-          {entry.role === 'user' ? 'You' : 'Claude'} · {when(entry.timestamp)}
+          {entry.role === 'user' ? 'You' : 'Assistant'} · {when(entry.timestamp)}
         </span>
         <button type="button" className="icon-btn" onClick={() => ref.current?.close()} aria-label="Close" title="Close (Esc)">
           <CloseIcon />

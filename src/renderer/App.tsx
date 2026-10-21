@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { Command, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
+import type { Command, Meta, OpenTab, Provider, QuickStart, Session, Settings } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 import { QuickStartDialog } from './QuickStartDialog'
 import { sortSessions } from '../shared/order'
@@ -133,7 +133,7 @@ export function App() {
           if (owner?.claude && owner.term === (activeRef.current && spacesRef.current[activeRef.current]?.term)) focusTerm(owner.term)
           return
         }
-        writeNote(termId, `Claude Code exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
+        writeNote(termId, `Agent exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
         setExited((x) => new Set(x).add(termId))
       }),
     [],
@@ -313,9 +313,9 @@ export function App() {
     const i = sp.activeShell ? sp.shells.indexOf(sp.activeShell) : -1
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
-  /** Start a fresh Claude Code session in a new tab. False if the folder doesn't exist. */
-  const startSession = async (folder: string, prompt: string) => {
-    const id = await api.newSession(folder, prompt)
+  /** Start a fresh session in a new tab. False if the folder doesn't exist. */
+  const startSession = async (folder: string, prompt: string, provider: Provider = 'claude') => {
+    const id = await api.newSession(folder, prompt, provider)
     if (!id) return false
     rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
@@ -406,7 +406,7 @@ export function App() {
       const q = settings?.quickStarts[i]
       if (!q) return
       if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
-      void startSession(q.folder, q.prompt).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+      void startSession(q.folder, q.prompt, q.provider).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
     }),
   )
   useEffect(() =>
@@ -568,10 +568,11 @@ export function App() {
       {newOpen && (
         <NewSessionDialog
           initialFolder={lastFolder() ?? api.home}
+          initialProvider={settings?.defaultProvider ?? 'claude'}
           recentFolders={recentFolders}
           onStart={startSession}
-          onSaveQuickStart={(name, folder, prompt) =>
-            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt }] })
+          onSaveQuickStart={(name, folder, prompt, provider) =>
+            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt, provider }] })
           }
           onClose={() => setNewOpen(false)}
         />
@@ -580,7 +581,7 @@ export function App() {
         <QuickStartDialog
           key={asking.id}
           quickStart={asking}
-          onStart={(prompt) => startSession(asking.folder, prompt)}
+          onStart={(prompt) => startSession(asking.folder, prompt, asking.provider)}
           onClose={() => setAsking(undefined)}
         />
       )}

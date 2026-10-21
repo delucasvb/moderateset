@@ -1,6 +1,6 @@
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { parseSession, parseTranscript, readTranscript, scanHistory, watchHistory, type HistoryCache } from '../src/main/history'
 
 const FIX = join(import.meta.dirname, 'fixtures/projects')
@@ -15,6 +15,7 @@ const ID4 = '44444444-4444-4444-8444-444444444444'
 test('normal session: skips meta, commands and tool results; min/max timestamps; dedupes replies', () => {
   expect(read(DEMO, ID1)).toEqual({
     id: ID1,
+    provider: 'claude',
     cwd: '/Users/alex/repos/demo',
     gitBranch: 'feat/config',
     firstPrompt: 'Split config/app.yaml into one file per service',
@@ -72,6 +73,24 @@ test('watch: a new session file triggers a change', async () => {
   await new Promise((r) => setTimeout(r, 100)) // let FSEvents start
   writeFileSync(join(tmp, '-Users-alex-notes', '55555555-5555-4555-8555-555555555555.jsonl'), '{}\n')
   await changed
+})
+
+test('watch: starts watching a history folder created by the first CLI session', async () => {
+  tmp = mkdtempSync(join(import.meta.dirname, '.tmp/first-history-'))
+  const dir = join(tmp, 'sessions')
+  const changed = vi.fn()
+  const stop = watchHistory(dir, changed, 20)
+  try {
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'first.jsonl'), '{}\n')
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 2500 })
+    changed.mockClear()
+    await new Promise((r) => setTimeout(r, 100))
+    writeFileSync(join(dir, 'second.jsonl'), '{}\n')
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 1500 })
+  } finally {
+    stop()
+  }
 })
 
 test('transcript: prompts and reply text only, reply lines merged, tool calls left out', () => {

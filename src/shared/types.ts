@@ -1,6 +1,9 @@
 export type Status = 'In Progress' | 'Parked' | 'Done'
 export const STATUSES: Status[] = ['In Progress', 'Parked', 'Done']
 
+export type Provider = 'claude' | 'codex'
+export const providerName = (provider?: Provider) => provider === 'codex' ? 'Codex' : 'Claude Code'
+
 /** Reserved for task sources (Obsidian, Jira). No adapters in the MVP. */
 export interface Link {
   source: string
@@ -24,9 +27,12 @@ export interface Meta {
   links: Link[]
 }
 
-/** Facts read from one Claude Code session file. */
+/** Facts read from an agent's session history. */
 export interface HistoryInfo {
   id: string
+  provider: Provider
+  /** Temporary app id used before Codex assigned its own session id. */
+  startedAs?: string
   cwd: string
   gitBranch?: string
   firstPrompt: string
@@ -38,17 +44,18 @@ export interface HistoryInfo {
   continuedIn?: string
 }
 
-/** One message of a session's conversation: a prompt you typed or Claude's reply text. */
+/** A typed prompt or assistant reply, without tool calls. */
 export interface TranscriptEntry {
   role: 'user' | 'assistant'
   text: string
   timestamp?: string
 }
 
-/** Merged view: user metadata plus facts read from Claude Code history. */
+/** Merged view: user metadata plus facts read from agent history. */
 export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
   id: string
-  /** Older ids of this conversation: Claude Code continued them in this session. Those are hidden from the list. */
+  provider: Provider
+  /** Older conversation or pending-launch ids that now resolve to this session. */
   continuedFrom?: string[]
   /** Started from the app; Claude Code writes its history on the first prompt. */
   isNew?: boolean
@@ -60,8 +67,10 @@ export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
 /** A saved new-session preset, started with one click (like a bookmark). */
 export interface QuickStart {
   id: string
+  /** Missing in older presets: Claude Code. */
+  provider?: Provider
   name: string
-  /** Opening prompt; may be a slash command such as /review. Empty: just open Claude Code. */
+  /** Opening prompt; empty opens the agent without a prompt. */
   prompt: string
   /** Fixed folder; may start with ~. */
   folder: string
@@ -69,6 +78,9 @@ export interface QuickStart {
 
 export interface Settings {
   historyDir: string
+  codexHistoryDir: string
+  codexCommand: string
+  defaultProvider: Provider
   metaFile: string
   terminalFont: string
   terminalFontSize: number
@@ -82,9 +94,10 @@ export interface Settings {
   activeTab?: string
 }
 
-/** A tab to reopen: its session, whether Claude Code ran in it, how many shells it had. */
+/** A tab to reopen: its session, agent terminal and shells. */
 export interface OpenTab {
   id: string
+  /** Agent terminal is open. The persisted name stays `claude` for existing settings. */
   claude: boolean
   shells: number
   panelOpen: boolean
@@ -124,10 +137,10 @@ export interface Api {
   /** New order of one group (pinned or not), top to bottom. */
   reorder(ids: string[]): Promise<void>
   /**
-   * Start a new Claude Code session in `cwd` (may start with ~), optionally with an opening prompt.
+   * Start a session in `cwd` (may start with ~), optionally with a prompt; provider defaults to settings.
    * Returns its id, or undefined if the folder doesn't exist.
    */
-  newSession(cwd: string, prompt?: string): Promise<string | undefined>
+  newSession(cwd: string, prompt?: string, provider?: Provider): Promise<string | undefined>
   /** Subfolders for autocomplete: of `partial` if it ends in /, else siblings starting with its last part. */
   listDirs(partial: string): Promise<string[]>
   /** The session's conversation (prompts and replies, no tool calls). Empty before its first prompt. */

@@ -1,5 +1,5 @@
 import type { Meta, Session, Status } from '../shared/types'
-import { STATUSES } from '../shared/types'
+import { providerName, STATUSES } from '../shared/types'
 import { api, cannotCopy, cannotResume, day, tildify } from './format'
 import { PanelIcon } from './icons'
 
@@ -51,9 +51,9 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
           <div className="hint">Saved automatically</div>
 
           <div className="facts">
-            <div className="section">FROM CLAUDE CODE</div>
+            <div className="section">FROM {providerName(s.provider).toUpperCase()}</div>
             {s.historyMissing ? (
-              <div className="hint">History missing: Claude Code no longer has this session. Your notes are kept.</div>
+              <div className="hint">History missing: {providerName(s.provider)} no longer has this session. Your notes are kept.</div>
             ) : (
               <>
                 <div className="fact">
@@ -69,7 +69,7 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
                 {s.gitBranch && <div className="fact"><span>Branch</span><span className="mono">{s.gitBranch}</span></div>}
                 <div className="fact"><span>Created</span><span>{day(s.createdAt)}</span></div>
                 {s.isNew ? (
-                  <div className="hint">New session: Claude Code saves it to its history after your first prompt.</div>
+                  <div className="hint">New session: waiting for {providerName(s.provider)} to save its history.</div>
                 ) : (
                   <>
                     <div className="fact"><span>Messages</span><span>{s.messageCount}</span></div>

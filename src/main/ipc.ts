@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
+import { readCodexTranscript, scanCodexHistory } from './history/codex'
 import { listSlashCommands } from './commands'
 import { closePty, followSession, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
@@ -37,9 +38,10 @@ export async function setupIpc(
   let history: HistoryInfo[] = []
   let meta: MetaMap = {}
   let cache: HistoryCache = new Map()
+  let codexCache: HistoryCache = new Map()
   let stopWatching = () => {}
 
-  // Sessions started here that Claude Code hasn't written history for yet. Runtime only.
+  // Sessions started here that don't have history yet. Runtime only.
   const fresh = new Map<string, NewSession>()
   const list = (): Session[] => {
     for (const h of history) fresh.delete(h.id) // history arrived
@@ -51,7 +53,10 @@ export async function setupIpc(
   function followContinuations() {
     const next = continuations(history)
     if (carryMeta(meta, next)) scheduleSave()
-    for (const old of next.keys()) followSession(old, latestOf(old, next))
+    for (const old of next.keys()) {
+      followSession(old, latestOf(old, next))
+      fresh.delete(old)
+    }
   }
   /** The newest session of the conversation `id` belongs to. */
   const latest = (id: string) => latestOf(id, continuations(history))
@@ -72,17 +77,25 @@ export async function setupIpc(
   }
   const flush = () => (timer ? save() : saving)
 
-  async function switchHistoryDir(dir: string) {
+  let scanning = Promise.resolve()
+  function scan() {
+    scanning = scanning.catch(() => {}).then(async () => {
+      const [claude, codex] = await Promise.all([scanHistory(settings.historyDir, cache), scanCodexHistory(settings.codexHistoryDir, codexCache)])
+      history = [...claude, ...codex]
+      followContinuations()
+    })
+    return scanning
+  }
+
+  async function switchHistoryDirs() {
     stopWatching()
     cache = new Map()
-    history = await scanHistory(dir, cache)
-    followContinuations()
+    codexCache = new Map()
+    await scan()
     // ponytail: whole-list push on every change; fine for hundreds of sessions.
-    stopWatching = watchHistory(dir, async () => {
-      history = await scanHistory(dir, cache)
-      followContinuations()
-      push()
-    })
+    const changed = () => void scan().then(push).catch((e) => console.error('scanning history failed', e))
+    const stops = [settings.historyDir, settings.codexHistoryDir].map((dir) => watchHistory(dir, changed))
+    stopWatching = () => stops.forEach((stop) => stop())
   }
 
   /** An existing file at the new place wins (e.g. synced from another Mac); otherwise ours moves there. */
@@ -93,7 +106,7 @@ export async function setupIpc(
     followContinuations()
   }
 
-  await switchHistoryDir(settings.historyDir)
+  await switchHistoryDirs()
   await switchMetaFile(settings.metaFile, false)
 
   let savingSettings = Promise.resolve()
@@ -108,9 +121,10 @@ export async function setupIpc(
     const prev = settings
     settings = next
     if (next.metaFile !== prev.metaFile) await switchMetaFile(next.metaFile, true)
-    if (next.historyDir !== prev.historyDir) await switchHistoryDir(next.historyDir)
+    const historyChanged = next.historyDir !== prev.historyDir || next.codexHistoryDir !== prev.codexHistoryDir
+    if (historyChanged) await switchHistoryDirs()
     await saveSettings()
-    if (next.metaFile !== prev.metaFile || next.historyDir !== prev.historyDir) push()
+    if (next.metaFile !== prev.metaFile || historyChanged) push()
     onSettings(settings)
     return settings
   })
@@ -129,7 +143,7 @@ export async function setupIpc(
       defaultId: 0,
       cancelId: 2,
       message: `Is “${typeof title === 'string' ? title.slice(0, 120) : 'this session'}” done?`,
-      detail: 'Closing the tab ends Claude Code and its shells.',
+      detail: 'Closing the tab ends the agent and its shells.',
       checkboxLabel: 'Don’t ask again',
     }
     const r = w ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts)
@@ -148,7 +162,11 @@ export async function setupIpc(
 
   ipcMain.handle('sessions:list', list)
   // Read-only: the conversation of one session, for in-session search.
-  ipcMain.handle('history:transcript', (_e, id: unknown) => (typeof id === 'string' ? readTranscript(settings.historyDir, id) : []))
+  ipcMain.handle('history:transcript', (_e, id: unknown) => {
+    if (typeof id !== 'string') return []
+    const current = latest(id)
+    return current.startsWith('codex:') ? readCodexTranscript(settings.codexHistoryDir, current) : readTranscript(settings.historyDir, current)
+  })
   ipcMain.handle('meta:update', (_e, id: unknown, patch: unknown) => {
     if (typeof id !== 'string') return
     meta[id] = { ...meta[id], ...cleanPatch(patch) }
@@ -231,18 +249,20 @@ export async function setupIpc(
   const startable = (id: unknown) => {
     const h = resumable(id)
     if (h) return { id: h.id, cwd: h.cwd, isNew: false }
-    const n = typeof id === 'string' ? fresh.get(id) : undefined
+    const n = typeof id === 'string' ? fresh.get(latest(id)) : undefined
     return n && existsSync(n.cwd) ? { id: n.id, cwd: n.cwd, isNew: true } : undefined
   }
 
   // Opening prompts wait here until the session's terminal starts; sent once, never on a restart.
   const openingPrompts = new Map<string, string>()
 
-  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown) => {
+  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown) => {
+    const provider = providerIn ?? settings.defaultProvider
+    if (provider !== 'claude' && provider !== 'codex') return undefined
     const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
     if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
     const prompt = typeof promptIn === 'string' ? promptIn.trim() : ''
-    const n: NewSession = { id: randomUUID(), cwd: resolve(cwd), createdAt: new Date().toISOString() }
+    const n: NewSession = { id: `${provider === 'codex' ? 'codex:' : ''}${randomUUID()}`, provider, cwd: resolve(cwd), createdAt: new Date().toISOString() }
     if (prompt) {
       n.firstPrompt = prompt.replace(/\s+/g, ' ').slice(0, 500) // same shape as the history reader's
       openingPrompts.set(n.id, prompt)
@@ -275,21 +295,27 @@ export async function setupIpc(
     const shell = SHELL_TERM.exec(termId)
     const h = startable(shell ? shell[1] : termId)
     if (!h) return false
-    const kind = shell ? 'shell' : h.isNew ? 'new' : 'claude'
+    const kind = shell ? 'shell' : h.isNew ? 'new' : 'resume'
     const prompt = kind === 'new' ? openingPrompts.get(h.id) : undefined
-    openingPrompts.delete(h.id)
-    openPty(termId, h.id, kind, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
-      data: (sid, data) => send('pty:data', sid, data),
-      exit: (sid, code) => send('pty:exit', sid, code),
-    }, prompt)
-    return true
+    try {
+      const opened = openPty(termId, h.id, kind, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
+        data: (sid, data) => send('pty:data', sid, data),
+        exit: (sid, code) => send('pty:exit', sid, code),
+      }, prompt, settings.codexCommand)
+      if (opened && !shell) openingPrompts.delete(h.id)
+      return opened
+    } catch (e) {
+      send('pty:data', termId, `\r\nCould not start terminal: ${String(e)}\r\n`)
+      send('pty:exit', termId, 1)
+      return false
+    }
   })
   ipcMain.on('pty:write', (_e, id: unknown, data: unknown) => typeof id === 'string' && typeof data === 'string' && writePty(id, data))
   ipcMain.on('pty:resize', (_e, id: unknown, cols: unknown, rows: unknown) => typeof id === 'string' && resizePty(id, num(cols), num(rows)))
   ipcMain.on('pty:close', (_e, id: unknown) => {
     if (typeof id !== 'string') return
     closePty(id)
-    if (fresh.has(id)) void dropUnstarted([id])
+    if (fresh.has(id)) void dropUnstarted([id]).catch((e) => console.error('checking new session failed', e))
   })
 
   /**
@@ -297,10 +323,12 @@ export async function setupIpc(
    * Rescan first, so a prompt written just now isn't lost to the watcher's debounce.
    */
   async function dropUnstarted(ids: string[]) {
-    history = await scanHistory(settings.historyDir, cache)
-    followContinuations()
-    const gone = ids.filter((id) => !history.some((x) => x.id === id) && fresh.delete(id))
-    gone.forEach((id) => delete meta[id])
+    await scan()
+    const gone = ids.filter((id) => !history.some((x) => x.id === latest(id)) && fresh.delete(id))
+    gone.forEach((id) => {
+      delete meta[id]
+      openingPrompts.delete(id)
+    })
     if (!gone.length) return
     scheduleSave()
     push()
@@ -316,7 +344,7 @@ export async function setupIpc(
   ipcMain.handle('copy:resume', async (_e, id: unknown) => {
     const h = resumable(id)
     if (!h || isRunning(h.id)) return undefined
-    const cmd = resumeCommand(h.cwd, h.id)
+    const cmd = resumeCommand(h.cwd, h.id, settings.codexCommand)
     await clipboard.writeText(cmd)
     return cmd
   })
@@ -332,6 +360,9 @@ export async function setupIpc(
 
 export const defaultSettings = (home: string, userData: string): Settings => ({
   historyDir: join(home, '.claude', 'projects'),
+  codexHistoryDir: join(process.env.CODEX_HOME || join(home, '.codex'), 'sessions'),
+  codexCommand: 'codex',
+  defaultProvider: 'claude',
   metaFile: join(userData, 'sessions.json'),
   terminalFont: '"IBM Plex Mono", Menlo, monospace',
   terminalFontSize: 13,

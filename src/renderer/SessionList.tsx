@@ -2,7 +2,7 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
-import { STATUSES } from '../shared/types'
+import { providerName, STATUSES } from '../shared/types'
 import { ago, api, cannotCopy, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
 import { CloseIcon, CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
@@ -120,7 +120,7 @@ export function SessionList({ searchRef, ...p }: Props) {
             <div className="group-head">
               <div className="section">ALL SESSIONS · {rest.length}</div>
               <div className="new-split">
-                <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new Claude Code session (⌘N)">
+                <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new session (⌘N)">
                   <span aria-hidden="true">+</span> New session
                 </button>
                 <button
@@ -141,7 +141,7 @@ export function SessionList({ searchRef, ...p }: Props) {
             {p.sessions.length === 0 &&
           (p.total === 0 ? (
             <div className="empty">
-              No sessions found in {tildify(p.historyDir)}
+              No Claude Code or Codex sessions found. Claude Code folder: {tildify(p.historyDir)}
               <button type="button" className="btn-secondary" style={{ marginTop: 12 }} onClick={p.onPickHistory}>
                 Choose another location…
               </button>
@@ -216,7 +216,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
         </span>
         <span className="row-meta">
           <span className="dot" style={{ background: statusColor[s.status] }} />
-          <span onMouseEnter={tooltipIfTruncated}>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${s.isNew ? 'new' : ago(s.lastActiveAt)}`}</span>
+          <span onMouseEnter={tooltipIfTruncated}>{providerName(s.provider)} · {s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${s.isNew ? 'new' : ago(s.lastActiveAt)}`}</span>
           {running && <span className="running">· running</span>}
         </span>
       </button>

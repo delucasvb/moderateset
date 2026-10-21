@@ -1,7 +1,7 @@
 // sessions.json: the user's own metadata, keyed by session id. Only edited fields are stored.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { HistoryInfo, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
+import type { HistoryInfo, Meta, OpenTab, Provider, QuickStart, Session, Settings } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { sortSessions } from '../shared/order'
 
@@ -47,13 +47,16 @@ const inside = (p: string, dir: string) => p === dir || p.startsWith(dir + sep)
  */
 export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: string): Settings {
   const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
-  const str = (k: 'historyDir' | 'metaFile' | 'terminalFont') => (typeof o[k] === 'string' && o[k].trim() ? o[k].trim() : defaults[k])
-  const path = (k: 'historyDir' | 'metaFile') => (isAbsolute(str(k)) ? resolve(str(k)) : defaults[k])
+  const str = (k: 'historyDir' | 'codexHistoryDir' | 'codexCommand' | 'metaFile' | 'terminalFont') => (typeof o[k] === 'string' && o[k].trim() ? o[k].trim() : defaults[k])
+  const path = (k: 'historyDir' | 'codexHistoryDir' | 'metaFile') => (isAbsolute(str(k)) ? resolve(str(k)) : defaults[k])
   const metaFile = path('metaFile')
   const size = typeof o.terminalFontSize === 'number' ? Math.round(o.terminalFontSize) : NaN
   return {
     historyDir: path('historyDir'),
-    metaFile: metaFile.endsWith('.json') && !inside(metaFile, resolve(readOnlyDir)) ? metaFile : defaults.metaFile,
+    codexHistoryDir: path('codexHistoryDir'),
+    codexCommand: /[\r\n\0]/.test(str('codexCommand')) ? defaults.codexCommand : str('codexCommand'),
+    defaultProvider: o.defaultProvider === 'codex' || o.defaultProvider === 'claude' ? o.defaultProvider : defaults.defaultProvider,
+    metaFile: metaFile.endsWith('.json') && ![readOnlyDir, resolve(readOnlyDir, '../.codex'), path('historyDir'), path('codexHistoryDir')].some((dir) => inside(metaFile, resolve(dir))) ? metaFile : defaults.metaFile,
     terminalFont: str('terminalFont'),
     terminalFontSize: size >= 8 && size <= 32 ? size : defaults.terminalFontSize,
     hideDone: typeof o.hideDone === 'boolean' ? o.hideDone : defaults.hideDone,
@@ -85,7 +88,7 @@ function cleanQuickStart(q: unknown): QuickStart[] {
   const str = (k: string, max: number) => (typeof o[k] === 'string' ? (o[k] as string).slice(0, max) : '')
   const folder = str('folder', 1000).trim()
   if (!folder.startsWith('/') && !folder.startsWith('~')) return []
-  return [{ id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder }]
+  return [{ id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder, ...(o.provider === 'codex' && { provider: 'codex' as const }) }]
 }
 
 /** Missing or unreadable file → defaults. Settings are easy to redo, so no backup. */
@@ -111,6 +114,7 @@ export function cleanPatch(p: unknown): Partial<Meta> {
 /** A session started from the app that has no history yet (Claude Code writes it on the first prompt). */
 export interface NewSession {
   id: string
+  provider: Provider
   cwd: string
   createdAt: string
   /** Opening prompt typed in the app, if any. Shown as the title until history arrives. */
@@ -120,7 +124,10 @@ export interface NewSession {
 /** Old session id → the session Claude Code continued it in, when that one is in history. */
 export function continuations(history: HistoryInfo[]): Map<string, string> {
   const known = new Set(history.map((h) => h.id))
-  return new Map(history.flatMap((h) => (h.continuedIn && known.has(h.continuedIn) ? [[h.id, h.continuedIn] as const] : [])))
+  return new Map(history.flatMap((h) => [
+    ...(h.continuedIn && known.has(h.continuedIn) ? [[h.id, h.continuedIn] as const] : []),
+    ...(h.startedAs && h.startedAs !== h.id ? [[h.startedAs, h.id] as const] : []),
+  ]))
 }
 
 /** The newest session of a conversation: follow continuations to the end (a cycle stops where it closes). */
@@ -157,13 +164,13 @@ export function merge(history: HistoryInfo[], meta: MetaMap, exists: (path: stri
   const out: Session[] = history
     .filter((h) => latestOf(h.id, next) === h.id)
     .map((h) => ({ ...DEFAULT_META, ...meta[h.id], ...h, ...(from.has(h.id) && { continuedFrom: from.get(h.id) }), historyMissing: false, cwdExists: exists(h.cwd) }))
-  const known = new Set(history.map((h) => h.id))
+  const known = new Set([...history.map((h) => h.id), ...next.keys()])
   for (const n of fresh) {
     if (known.has(n.id)) continue // history arrived: the real record wins
     out.push({ ...DEFAULT_META, ...meta[n.id], ...n, lastActiveAt: n.createdAt, isNew: true, historyMissing: false, cwdExists: exists(n.cwd) })
     known.add(n.id)
   }
   for (const [id, m] of Object.entries(meta))
-    if (!known.has(id)) out.push({ ...DEFAULT_META, ...m, id, historyMissing: true, cwdExists: false })
+    if (!known.has(id)) out.push({ ...DEFAULT_META, ...m, id, provider: id.startsWith('codex:') ? 'codex' : 'claude', historyMissing: true, cwdExists: false })
   return sortSessions(out)
 }

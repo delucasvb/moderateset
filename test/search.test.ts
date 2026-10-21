@@ -3,7 +3,7 @@ import { buildSearch } from '../src/renderer/search'
 import { DEFAULT_META } from '../src/main/store'
 import type { Session } from '../src/shared/types'
 
-const s = (id: string, f: Partial<Session>): Session => ({ ...DEFAULT_META, id, historyMissing: false, cwdExists: true, ...f })
+const s = (id: string, f: Partial<Session>): Session => ({ ...DEFAULT_META, id, provider: 'claude', historyMissing: false, cwdExists: true, ...f })
 const all = [
   s('a', { name: 'Refactor inference config', cwd: '/Users/me/repos/acme' }),
   s('b', { notes: 'check the inference speed later', cwd: '/Users/me/notes' }),
