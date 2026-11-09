@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { listSlashCommands } from './commands'
+import { shellFolder } from './worktree'
 import { closePty, followSession, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
@@ -43,7 +44,10 @@ export async function setupIpc(
   const fresh = new Map<string, NewSession>()
   const list = (): Session[] => {
     for (const h of history) fresh.delete(h.id) // history arrived
-    return merge(history, meta, existsSync, [...fresh.values()])
+    return merge(history, meta, existsSync, [...fresh.values()]).map((s) => {
+      const w = s.cwd && shellFolder(s.cwd, s.lastCwd)
+      return w && w !== s.cwd ? { ...s, worktree: w } : s
+    })
   }
   const push = () => send('sessions:changed', list())
 
@@ -230,7 +234,7 @@ export async function setupIpc(
   /** Like resumable, but also a new session without history yet. */
   const startable = (id: unknown) => {
     const h = resumable(id)
-    if (h) return { id: h.id, cwd: h.cwd, isNew: false }
+    if (h) return { id: h.id, cwd: h.cwd, lastCwd: h.lastCwd, isNew: false }
     const n = typeof id === 'string' ? fresh.get(id) : undefined
     return n && existsSync(n.cwd) ? { id: n.id, cwd: n.cwd, isNew: true } : undefined
   }
@@ -278,7 +282,8 @@ export async function setupIpc(
     const kind = shell ? 'shell' : h.isNew ? 'new' : 'claude'
     const prompt = kind === 'new' ? openingPrompts.get(h.id) : undefined
     openingPrompts.delete(h.id)
-    openPty(termId, h.id, kind, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
+    const cwd = kind === 'shell' ? shellFolder(h.cwd, h.lastCwd) : h.cwd
+    openPty(termId, h.id, kind, cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
       data: (sid, data) => send('pty:data', sid, data),
       exit: (sid, code) => send('pty:exit', sid, code),
     }, prompt)

@@ -66,6 +66,7 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
                     <span className="mono" title="Folder no longer exists">{tildify(s.cwd)}</span>
                   )}
                 </div>
+                {s.worktree && <div className="fact"><span>Worktree</span><span className="mono" title="Shells start here">{tildify(s.worktree)}</span></div>}
                 {s.gitBranch && <div className="fact"><span>Branch</span><span className="mono">{s.gitBranch}</span></div>}
                 <div className="fact"><span>Created</span><span>{day(s.createdAt)}</span></div>
                 {s.isNew ? (

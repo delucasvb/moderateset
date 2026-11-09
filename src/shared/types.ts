@@ -28,6 +28,8 @@ export interface Meta {
 export interface HistoryInfo {
   id: string
   cwd: string
+  /** Where Claude Code works now, when it moved away from cwd (into a worktree or a subfolder). */
+  lastCwd?: string
   gitBranch?: string
   firstPrompt: string
   aiTitle?: string
@@ -54,6 +56,8 @@ export interface Session extends Meta, Partial<Omit<HistoryInfo, 'id'>> {
   isNew?: boolean
   historyMissing: boolean
   cwdExists: boolean
+  /** Root of the other git worktree of the same repo that Claude Code moved into. Shells start there. */
+  worktree?: string
 }
 
 /** Stored in settings.json in the app's own folder (it says where sessions.json lives). */
