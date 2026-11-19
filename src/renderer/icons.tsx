@@ -10,9 +10,6 @@ export const HandleIcon = () => (
 export const PinIcon = ({ on }: { on: boolean }) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill={on ? '#E0A050' : 'none'} stroke={on ? '#E0A050' : '#7C7871'} strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d={star} /></svg>
 )
-export const CopyIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#B5B1A9" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></svg>
-)
 export const PlayIcon = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="#141413" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>
 )

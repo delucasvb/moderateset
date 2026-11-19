@@ -471,7 +471,6 @@ export function App() {
         isRunning={isRunning}
         onSelect={select}
         onPlay={play}
-        onCopy={copy}
         onPin={(id) => patch(id, { pinned: !find(id)?.pinned })}
         onReorder={reorder}
         onNewSession={() => setNewOpen(true)}

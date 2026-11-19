@@ -3,8 +3,8 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
-import { ago, api, cannotCopy, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
-import { CloseIcon, CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
+import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
+import { CloseIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 
 const DONE_HEIGHT = 'doneHeight'
@@ -26,7 +26,6 @@ interface Props {
   isRunning: (id: string) => boolean
   onSelect: (id: string) => void
   onPlay: (id: string) => void
-  onCopy: (id: string) => void
   onPin: (id: string) => void
   /** New top-to-bottom order of one group. */
   onReorder: (ids: string[]) => void
@@ -185,8 +184,6 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: s.id, disabled: !canDrag })
   const running = p.isRunning(s.id)
   const blocked = cannotResume(s)
-  const noCopy = cannotCopy(s)
-  const copyTitle = noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')
   return (
     <div
       ref={setNodeRef}
@@ -222,9 +219,6 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
       </button>
       <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
         <PinIcon on={s.pinned} />
-      </button>
-      <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!noCopy} aria-label={copyTitle} title={copyTitle}>
-        <CopyIcon />
       </button>
       <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked || running} aria-label="Resume session" title={blocked ?? (running ? 'Already running' : 'Resume')}>
         <PlayIcon />
