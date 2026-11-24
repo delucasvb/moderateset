@@ -2,6 +2,7 @@ import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type D
 import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
 import type { Session } from '../shared/types'
 import { title } from './format'
+import { useEffect, useRef } from 'react'
 import { CloseIcon } from './icons'
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
   onReorder: (tabs: string[]) => void
 }
 
-/** Session tabs in the title bar. Drag a tab sideways to reorder; a click still selects it. */
+/** Session tabs in the title bar. Drag a tab sideways to reorder; a click still selects it. Scrolls sideways when they don't fit. */
 export function Tabs({ tabs, find, activeTab, onSelect, onClose, onMenu, onReorder }: Props) {
   // ponytail: mouse only; Ctrl+Tab and ⌘⇧[ ] still move between tabs from the keyboard.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
@@ -23,21 +24,32 @@ export function Tabs({ tabs, find, activeTab, onSelect, onClose, onMenu, onReord
   }
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={tabs} strategy={horizontalListSortingStrategy}>
-        {tabs.map((id) => {
-          const s = find(id)
-          return s && <Tab key={id} id={id} s={s} active={id === activeTab} onSelect={onSelect} onClose={onClose} onMenu={onMenu} />
-        })}
-      </SortableContext>
+      {/* A mouse wheel scrolls it too (a trackpad scrolls sideways by itself). */}
+      <div className="tabs" onWheel={(e) => !e.deltaX && (e.currentTarget.scrollLeft += e.deltaY)}>
+        <SortableContext items={tabs} strategy={horizontalListSortingStrategy}>
+          {tabs.map((id) => {
+            const s = find(id)
+            return s && <Tab key={id} id={id} s={s} active={id === activeTab} onSelect={onSelect} onClose={onClose} onMenu={onMenu} />
+          })}
+        </SortableContext>
+      </div>
     </DndContext>
   )
 }
 
 function Tab({ id, s, active, onSelect, onClose, onMenu }: { id: string; s: Session; active: boolean } & Pick<Props, 'onSelect' | 'onClose' | 'onMenu'>) {
   const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id })
+  const ref = useRef<HTMLDivElement | null>(null)
+  // The active tab is always in view, also when it was scrolled off.
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [active])
   return (
     <div
-      ref={setNodeRef}
+      ref={(n) => {
+        setNodeRef(n)
+        ref.current = n
+      }}
       className={'tab' + (active ? ' active' : '') + (isDragging ? ' dragging' : '')}
       // Horizontal only: the y offset is dropped on purpose.
       style={{ transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined, transition }}

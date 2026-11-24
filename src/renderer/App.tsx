@@ -12,6 +12,7 @@ import { NewSessionDialog } from './NewSessionDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
 import { Tabs } from './Tabs'
+import { PanelIcon } from './icons'
 import { closeIn, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from './groups'
 import { loadSize, saveSize } from './resize'
 
@@ -65,6 +66,7 @@ export function App() {
   // Claude Code terminals whose process ended by itself. The tab stays, but no longer counts as running.
   const [exited, setExited] = useState<Set<string>>(new Set())
   const [detailsOpen, setDetailsOpen] = useState(true)
+  const [listOpen, setListOpen] = useState(true)
   const [toast, setToast] = useState<{ title: string; detail?: string }>()
   const [settings, setSettings] = useState<Settings>()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -348,7 +350,10 @@ export function App() {
     if (el?.closest('.find-bar')) return // the bar handles Cmd+F itself (selects its text)
     const termId = (el?.closest('[data-term-id]') as HTMLElement | null)?.dataset.termId
     if (termId && activeTab && (termId === spaces[activeTab]?.term || spaces[activeTab]?.shells.includes(termId))) setFindTerm(termId)
-    else searchRef.current?.select()
+    else {
+      setListOpen(true)
+      requestAnimationFrame(() => searchRef.current?.select()) // after the list shows
+    }
   }
   // Folders of existing sessions, most recently active first: suggestions in the new-session dialog.
   const recentFolders = [...new Set([...sessions].sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '')).flatMap((s) => (s.cwd ? [s.cwd] : [])))]
@@ -365,6 +370,7 @@ export function App() {
     nextTab: () => cycleTab(1),
     prevTab: () => cycleTab(-1),
     toggleDetails: () => setDetailsOpen((o) => !o),
+    toggleSessions: () => setListOpen((o) => !o),
     search: openFind,
     settings: () => setSettingsOpen(true),
     newShell: () => selected && newShell(selected.id),
@@ -456,8 +462,10 @@ export function App() {
   })
 
   return (
-    <div className="app">
+    <div className={'app' + (listOpen ? '' : ' list-hidden')}>
       <SessionList
+        hidden={!listOpen}
+        onHide={() => setListOpen(false)}
         sessions={visible}
         total={sessions.length}
         historyDir={settings?.historyDir ?? ''}
@@ -488,6 +496,11 @@ export function App() {
       >
         {groups.map((g, gi) => (
           <div key={`bar${gi}`} className="tabbar" data-group={gi} style={{ gridColumn: col(gi) }}>
+            {!listOpen && gi === 0 && (
+              <button type="button" className="icon-btn show-list" onClick={() => setListOpen(true)} aria-label="Show sessions" title="Show sessions (⌘B)">
+                <PanelIcon left />
+              </button>
+            )}
             <Tabs
               tabs={g.tabs}
               find={find}

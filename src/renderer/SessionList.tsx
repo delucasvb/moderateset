@@ -4,7 +4,7 @@ import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
-import { CloseIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
+import { CloseIcon, HandleIcon, PanelIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 
 const DONE_HEIGHT = 'doneHeight'
@@ -12,6 +12,9 @@ const DONE_HEIGHT = 'doneHeight'
 export type Filter = 'All' | Status
 
 interface Props {
+  /** Collapsed: kept mounted (scroll position, search field), just not shown. */
+  hidden: boolean
+  onHide: () => void
   sessions: Session[]
   /** Count before search and filter, to tell "no history" from "no match". */
   total: number
@@ -63,7 +66,7 @@ export function SessionList({ searchRef, ...p }: Props) {
   )
 
   return (
-    <aside className="sidebar" ref={asideRef}>
+    <aside className="sidebar" ref={asideRef} hidden={p.hidden}>
       {/* Title-bar row: window buttons on the left, then search. */}
       <div className="sidebar-top">
         <label className="search">
@@ -94,6 +97,9 @@ export function SessionList({ searchRef, ...p }: Props) {
             </button>
           )}
         </label>
+        <button type="button" className="icon-btn" onClick={p.onHide} aria-label="Hide sessions" title="Hide sessions (⌘B)">
+          <PanelIcon left />
+        </button>
       </div>
       <div className="sidebar-head">
         <div className="chips">

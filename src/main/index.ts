@@ -83,6 +83,7 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Search', accelerator: 'Cmd+F', click: send('search') },
+        { label: 'Toggle Sessions', accelerator: 'Cmd+B', click: send('toggleSessions') },
         { label: 'Toggle Details', accelerator: 'Cmd+I', click: send('toggleDetails') },
         { type: 'separator' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])),
