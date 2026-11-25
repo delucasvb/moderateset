@@ -1,13 +1,104 @@
-// Codex rollout history is read-only. Keep its undocumented format confined to history/.
+// Codex history is read-only. Keep its undocumented JSONL and SQLite formats confined to history/.
+import { existsSync, unwatchFile, watchFile, type Stats } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { HistoryInfo, TranscriptEntry } from '../../shared/types'
-import type { HistoryCache } from './index'
+import { watchHistory, type HistoryCache } from './index'
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const FILE = new RegExp(`^rollout-.*-(${UUID})\\.jsonl$`, 'i')
 const ID = new RegExp(`^codex:(${UUID})$`, 'i')
 const ORIGIN = new RegExp(`^moderateset-(${UUID})$`, 'i')
+
+// shortcut: Codex's SQLite schema is private, update this reader if its versioned database names change.
+function withDatabases<T>(dir: string, read: (state: DatabaseSync, history: DatabaseSync) => T): T | undefined {
+  const statePath = join(dirname(dir), 'state_5.sqlite')
+  const historyPath = join(dirname(dir), 'thread_history_1.sqlite')
+  if (!existsSync(statePath) || !existsSync(historyPath)) return
+  let state: DatabaseSync | undefined
+  let history: DatabaseSync | undefined
+  try {
+    state = new DatabaseSync(statePath, { readOnly: true })
+    if (!state.prepare('PRAGMA table_info(threads)').all().some((c) => c.name === 'history_mode')) return
+    history = new DatabaseSync(historyPath, { readOnly: true })
+    return read(state, history)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ERR_SQLITE_ERROR') throw e
+    console.warn('Could not read Codex SQLite history; falling back to rollout files', e)
+  } finally {
+    history?.close()
+    state?.close()
+  }
+}
+
+function scanDatabase(dir: string): HistoryInfo[] {
+  return withDatabases(dir, (state, history) => {
+    const counts = new Map(history.prepare(`
+      SELECT thread_id, count(*) AS count FROM thread_items
+      WHERE item_type IN ('userMessage', 'agentMessage') GROUP BY thread_id
+    `).all().map((r) => [r.thread_id, Number(r.count)]))
+    return state.prepare("SELECT * FROM threads WHERE history_mode = 'paginated'").all().flatMap((r): HistoryInfo[] => {
+      const id = `codex:${r.id}`
+      if (!ID.test(id) || typeof r.cwd !== 'string' || !r.cwd.startsWith('/')) return []
+      if (typeof r.source !== 'string' || r.source === 'subagent' || r.source.startsWith('{')) return []
+      const firstPrompt = typeof r.first_user_message === 'string' ? r.first_user_message.replace(/\s+/g, ' ').slice(0, 500) : ''
+      const startedAs = typeof r.originator === 'string' ? ORIGIN.exec(r.originator)?.[1] : undefined
+      if (!firstPrompt && !startedAs) return []
+      const created = Number(r.created_at_ms ?? Number(r.created_at) * 1000)
+      const updated = Number(r.updated_at_ms ?? Number(r.updated_at) * 1000)
+      if (!Number.isFinite(new Date(created).getTime()) || !Number.isFinite(new Date(updated).getTime())) return []
+      return [{
+        id, provider: 'codex', cwd: r.cwd, firstPrompt,
+        aiTitle: typeof r.name === 'string' && r.name || typeof r.title === 'string' && r.title || undefined,
+        gitBranch: typeof r.git_branch === 'string' && r.git_branch !== 'HEAD' ? r.git_branch : undefined,
+        createdAt: new Date(created).toISOString(), lastActiveAt: new Date(updated).toISOString(),
+        messageCount: counts.get(r.id) ?? 0,
+        ...(startedAs && { startedAs: `codex:${startedAs}` }),
+      }]
+    })
+  }) ?? []
+}
+
+function readDatabaseTranscript(dir: string, id: string): TranscriptEntry[] | undefined {
+  return withDatabases(dir, (state, history) => {
+    if (!state.prepare("SELECT 1 FROM threads WHERE id = ? AND history_mode = 'paginated'").get(id.slice(6))) return
+    return history.prepare(`
+      SELECT item_json, created_at_ms FROM thread_items
+      WHERE thread_id = ? AND item_type IN ('userMessage', 'agentMessage') ORDER BY rollout_ordinal
+    `).all(id.slice(6)).flatMap((r): TranscriptEntry[] => {
+      let item
+      try { item = JSON.parse(String(r.item_json)) } catch { return [] }
+      if (!item || typeof item !== 'object') return []
+      const text = item.type === 'agentMessage' ? item.text : item.type === 'userMessage' && Array.isArray(item.content)
+        ? item.content.filter((b: { type?: string; text?: unknown } | null) => b?.type === 'text' && typeof b.text === 'string').map((b: { text: string }) => b.text).join('\n\n') : undefined
+      if (typeof text !== 'string' || !text.trim()) return []
+      const date = new Date(Number(r.created_at_ms))
+      return [{ role: item.type === 'userMessage' ? 'user' : 'assistant', text,
+        ...(Number(r.created_at_ms) > 0 && Number.isFinite(date.getTime()) && { timestamp: date.toISOString() }),
+      }]
+    })
+  })
+}
+
+/** JSONL files and SQLite/WAL commits both change the visible history. */
+export function watchCodexHistory(dir: string, onChange: () => void): () => void {
+  const stop = watchHistory(dir, onChange)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const changed = (current: Stats, previous: Stats) => {
+    if (current.mtimeMs === previous.mtimeMs && current.size === previous.size) return
+    clearTimeout(timer)
+    timer = setTimeout(onChange, 300)
+  }
+  const paths = ['state_5.sqlite', 'thread_history_1.sqlite'].flatMap((f) => [join(dirname(dir), f), join(dirname(dir), f + '-wal')])
+  // watchFile also notices databases created after startup, without watching all of CODEX_HOME recursively.
+  for (const path of paths) watchFile(path, { interval: 1000 }, changed)
+  return () => {
+    stop()
+    clearTimeout(timer)
+    for (const path of paths) unwatchFile(path, changed)
+  }
+}
 
 interface RecordLine {
   type?: string
@@ -119,11 +210,15 @@ export async function scanCodexHistory(dir: string, cache: HistoryCache = new Ma
     }
   }
   for (const path of cache.keys()) if (!seen.has(path)) cache.delete(path)
+  // A remaining rollout can be an old snapshot of a migrated conversation: SQLite wins.
+  for (const session of scanDatabase(dir)) byId.set(session.id, session)
   return [...byId.values()]
 }
 
 export async function readCodexTranscript(dir: string, id: string): Promise<TranscriptEntry[]> {
   if (!ID.test(id)) return []
+  const stored = readDatabaseTranscript(dir, id)
+  if (stored !== undefined) return stored
   for (const file of await files(dir)) {
     if (file.id !== id) continue
     const text = await readFile(file.path, 'utf8').catch(() => undefined)

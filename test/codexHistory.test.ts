@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, expect, test } from 'vitest'
-import { parseCodexSession, parseCodexTranscript, readCodexTranscript, scanCodexHistory } from '../src/main/history/codex'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, expect, test, vi } from 'vitest'
+import { parseCodexSession, parseCodexTranscript, readCodexTranscript, scanCodexHistory, watchCodexHistory } from '../src/main/history/codex'
 import type { HistoryCache } from '../src/main/history'
+import { merge } from '../src/main/store'
 
 const FIX = join(import.meta.dirname, 'fixtures/codex')
 const ID = 'codex:55555555-5555-4555-8555-555555555555'
@@ -74,3 +76,154 @@ test('Codex cache refreshes changed files and drops deleted sessions', async () 
   expect(await scanCodexHistory(tmp, cache)).toEqual([])
   expect(cache.size).toBe(0)
 })
+
+function sqliteHistory() {
+  mkdirSync(join(import.meta.dirname, '.tmp'), { recursive: true })
+  tmp = mkdtempSync(join(import.meta.dirname, '.tmp/codex-db-'))
+  const dir = join(tmp, 'sessions')
+  const state = new DatabaseSync(join(tmp, 'state_5.sqlite'))
+  const history = new DatabaseSync(join(tmp, 'thread_history_1.sqlite'))
+  state.exec(`CREATE TABLE threads (
+    id TEXT PRIMARY KEY, history_mode TEXT, source TEXT, cwd TEXT, first_user_message TEXT,
+    title TEXT, name TEXT, git_branch TEXT, created_at INTEGER, updated_at INTEGER,
+    created_at_ms INTEGER, updated_at_ms INTEGER, originator TEXT
+  )`)
+  history.exec(`CREATE TABLE thread_items (
+    thread_id TEXT, item_type TEXT, item_json TEXT, created_at_ms INTEGER, rollout_ordinal INTEGER
+  )`)
+  const addThread = (id = ID, source = 'cli', firstPrompt = 'A real prompt\nwith newlines') => state.prepare(`
+    INSERT INTO threads (id, history_mode, source, cwd, first_user_message, title, git_branch, created_at, updated_at)
+    VALUES (?, 'paginated', ?, '/Users/alex/repos/demo', ?, 'Database title', 'feat/sqlite', 1792573200, 1792573210)
+  `).run(id.slice(6), source, firstPrompt)
+  const addItem = (ordinal: number, item: object, id = ID) => history.prepare('INSERT INTO thread_items VALUES (?, ?, ?, ?, ?)')
+    .run(id.slice(6), (item as { type: string }).type, JSON.stringify(item), 1792573200000 + ordinal * 1000, ordinal)
+  return { dir, state, history, addThread, addItem, close: () => { history.close(); state.close() } }
+}
+
+test('paginated SQLite sessions survive removed rollouts, keep metadata and supply ordered conversation text', async () => {
+  const db = sqliteHistory()
+  try {
+    db.addThread()
+    db.addItem(3, { type: 'agentMessage', text: 'The answer\nwith newlines' })
+    db.addItem(1, { type: 'userMessage', content: [{ type: 'text', text: 'A real prompt\nwith newlines' }, { type: 'image', url: 'ignored' }, null] })
+    db.addItem(2, { type: 'commandExecution', command: 'ignored' })
+    db.addItem(4, { type: 'reasoning', text: 'ignored' })
+    const sessions = await scanCodexHistory(db.dir)
+    expect(sessions).toEqual([{
+      id: ID, provider: 'codex', cwd: '/Users/alex/repos/demo', firstPrompt: 'A real prompt with newlines',
+      aiTitle: 'Database title', gitBranch: 'feat/sqlite', createdAt: '2026-10-21T09:00:00.000Z',
+      lastActiveAt: '2026-10-21T09:00:10.000Z', messageCount: 2,
+    }])
+    expect(merge(sessions, { [ID]: { name: 'My label', status: 'In Progress', pinned: true } }, () => true)[0])
+      .toMatchObject({ name: 'My label', status: 'In Progress', pinned: true, historyMissing: false })
+    expect(await readCodexTranscript(db.dir, ID)).toEqual([
+      { role: 'user', text: 'A real prompt\nwith newlines', timestamp: '2026-10-21T09:00:01.000Z' },
+      { role: 'assistant', text: 'The answer\nwith newlines', timestamp: '2026-10-21T09:00:03.000Z' },
+    ])
+    expect(await readCodexTranscript(db.dir, '../../etc/passwd')).toEqual([])
+  } finally { db.close() }
+})
+
+test('SQLite wins over a stale rollout and changes are visible without restarting or clearing the cache', async () => {
+  const db = sqliteHistory()
+  try {
+    mkdirSync(db.dir)
+    writeFileSync(join(db.dir, `rollout-date-${ID.slice(6)}.jsonl`), TEXT)
+    db.addThread()
+    const cache: HistoryCache = new Map()
+    expect((await scanCodexHistory(db.dir, cache))).toHaveLength(1)
+    expect((await scanCodexHistory(db.dir, cache))[0]).toMatchObject({ firstPrompt: 'A real prompt with newlines', messageCount: 0 })
+    expect(await readCodexTranscript(db.dir, ID)).toEqual([])
+    db.addItem(1, { type: 'agentMessage', text: 'New database reply' })
+    db.state.prepare('UPDATE threads SET updated_at_ms = ?, created_at_ms = ?, name = ?, git_branch = ? WHERE id = ?')
+      .run(1792573210123, 1792573200123, 'Renamed in Codex', 'HEAD', ID.slice(6))
+    expect((await scanCodexHistory(db.dir, cache))[0]).toMatchObject({
+      messageCount: 1, aiTitle: 'Renamed in Codex', gitBranch: undefined,
+      createdAt: '2026-10-21T09:00:00.123Z', lastActiveAt: '2026-10-21T09:00:10.123Z',
+    })
+    expect((await readCodexTranscript(db.dir, ID)).map((e) => e.text)).toEqual(['New database reply'])
+  } finally { db.close() }
+})
+
+test('SQLite ignores subagents, empty external sessions and unsafe metadata; app launch ids still follow their session', async () => {
+  const db = sqliteHistory()
+  const appId = 'codex:66666666-6666-4666-8666-666666666666'
+  try {
+    db.addThread(ID, 'cli', '')
+    db.state.prepare('UPDATE threads SET originator = ? WHERE id = ?').run(`moderateset-${appId.slice(6)}`, ID.slice(6))
+    db.addThread('codex:11111111-1111-4111-8111-111111111111', '{"subagent":{"thread_spawn":{}}}')
+    db.addThread('codex:22222222-2222-4222-8222-222222222222', 'subagent')
+    db.addThread('codex:33333333-3333-4333-8333-333333333333', 'cli', '')
+    db.addThread('codex:../../unsafe')
+    db.addThread('codex:44444444-4444-4444-8444-444444444444')
+    db.state.prepare('UPDATE threads SET cwd = ? WHERE id = ?').run('relative/path', '44444444-4444-4444-8444-444444444444')
+    const sessions = await scanCodexHistory(db.dir)
+    expect(sessions).toHaveLength(1)
+    expect(sessions[0]).toMatchObject({ id: ID, firstPrompt: '', startedAs: appId })
+    expect(merge(sessions, {}, () => true, [{ id: appId, provider: 'codex', cwd: '/x', createdAt: '2026-10-21' }]).map((s) => s.id)).toEqual([ID])
+  } finally { db.close() }
+})
+
+test('SQLite transcript skips malformed and nontext messages without dropping valid replies', async () => {
+  const db = sqliteHistory()
+  try {
+    db.addThread()
+    for (const raw of ['not json', 'null', '{"type":"agentMessage","text":1}', '{"type":"userMessage","content":[null,{}, {"type":"text","text":1}]}'])
+      db.history.prepare('INSERT INTO thread_items VALUES (?, ?, ?, 0, 1)').run(ID.slice(6), 'agentMessage', raw)
+    db.addItem(2, { type: 'agentMessage', text: 'Valid reply' })
+    expect((await readCodexTranscript(db.dir, ID)).map((e) => e.text)).toEqual(['Valid reply'])
+  } finally { db.close() }
+})
+
+test('older database schemas continue to use JSONL', async () => {
+  const db = sqliteHistory()
+  try {
+    db.state.exec('DROP TABLE threads; CREATE TABLE threads (id TEXT)')
+    mkdirSync(db.dir)
+    writeFileSync(join(db.dir, `rollout-date-${ID.slice(6)}.jsonl`), TEXT)
+    expect((await scanCodexHistory(db.dir)).map((s) => s.id)).toEqual([ID])
+    expect(await readCodexTranscript(db.dir, ID)).toHaveLength(3)
+  } finally { db.close() }
+})
+
+test('an unreadable SQLite history schema does not block the rollout list or transcript', async () => {
+  const db = sqliteHistory()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    db.addThread()
+    db.history.exec('DROP TABLE thread_items')
+    mkdirSync(db.dir)
+    writeFileSync(join(db.dir, `rollout-date-${ID.slice(6)}.jsonl`), TEXT)
+    expect((await scanCodexHistory(db.dir)).map((s) => s.id)).toEqual([ID])
+    expect(await readCodexTranscript(db.dir, ID)).toHaveLength(3)
+    expect(warn).toHaveBeenCalledTimes(2)
+  } finally {
+    warn.mockRestore()
+    db.close()
+  }
+})
+
+test('Codex watches database creation and WAL-only commits, including when the sessions folder is absent', async () => {
+  mkdirSync(join(import.meta.dirname, '.tmp'), { recursive: true })
+  tmp = mkdtempSync(join(import.meta.dirname, '.tmp/codex-watch-'))
+  const changed = vi.fn()
+  const stop = watchCodexHistory(join(tmp, 'sessions'), changed)
+  let db: DatabaseSync | undefined
+  try {
+    await new Promise((r) => setTimeout(r, 100))
+    db = new DatabaseSync(join(tmp, 'state_5.sqlite'))
+    db.exec('PRAGMA journal_mode = WAL; CREATE TABLE test (value TEXT)')
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 3000 })
+    changed.mockClear()
+    db.exec("INSERT INTO test VALUES ('a new commit')")
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 3000 })
+    stop()
+    changed.mockClear()
+    db.exec("INSERT INTO test VALUES ('after stopping')")
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(changed).not.toHaveBeenCalled()
+  } finally {
+    stop()
+    db?.close()
+  }
+}, 10000)

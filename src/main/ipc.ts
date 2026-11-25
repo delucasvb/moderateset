@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
-import { readCodexTranscript, scanCodexHistory } from './history/codex'
+import { readCodexTranscript, scanCodexHistory, watchCodexHistory } from './history/codex'
 import { listSlashCommands } from './commands'
 import { closePty, followSession, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
@@ -94,7 +94,7 @@ export async function setupIpc(
     await scan()
     // ponytail: whole-list push on every change; fine for hundreds of sessions.
     const changed = () => void scan().then(push).catch((e) => console.error('scanning history failed', e))
-    const stops = [settings.historyDir, settings.codexHistoryDir].map((dir) => watchHistory(dir, changed))
+    const stops = [watchHistory(settings.historyDir, changed), watchCodexHistory(settings.codexHistoryDir, changed)]
     stopWatching = () => stops.forEach((stop) => stop())
   }
 
