@@ -233,7 +233,7 @@ input, textarea, select { font: inherit; }
 .quick-preview { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
 .new-dialog .actions { justify-content: flex-start; }
 .saved-quick { align-self: center; }
-.save-quick input { flex-grow: 1; }
+.save-quick input, .path-row input { flex-grow: 1; }
 
 /* Quick starts in Settings */
 .quick-starts { gap: 8px; }
