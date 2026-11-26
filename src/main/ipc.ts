@@ -296,7 +296,7 @@ export async function setupIpc(
     const size = [Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24] as const
     const on = { data: (sid: string, data: string) => send('pty:data', sid, data), exit: (sid: string, code: number) => send('pty:exit', sid, code) }
     // Shells always run on the Mac; only Claude Code is sealed.
-    if (kind !== 'shell' && meta[h.id]?.sealed) void openSealedPty(termId, h.id, kind, cwd, ...size, on, prompt, snitcher.launcher, snitcher.ready)
+    if (kind !== 'shell' && meta[h.id]?.sealed) void openSealedPty(termId, h.id, kind, cwd, ...size, on, prompt, snitcher.ready)
     else openPty(termId, h.id, kind, cwd, ...size, on, prompt)
     return true
   })

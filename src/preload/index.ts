@@ -30,6 +30,7 @@ const api: Api = {
     status: () => ipcRenderer.invoke('snitcher:status'),
     chooseDir: () => ipcRenderer.invoke('snitcher:chooseDir'),
     checkNow: () => ipcRenderer.invoke('snitcher:check'),
+    setToken: (token) => ipcRenderer.invoke('snitcher:setToken', token),
   },
   onCommand: (cb) => listen<[Command]>('command', cb),
   onQuickStart: (cb) => listen<[number]>('quickstart:run', cb),

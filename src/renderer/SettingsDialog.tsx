@@ -89,7 +89,10 @@ export function SettingsDialog({ settings: s, recentFolders, onChange, onClose }
 function Snitcher({ sealedByDefault, onChange }: { sealedByDefault: boolean; onChange: (patch: Partial<Settings>) => void }) {
   const [st, setSt] = useState<SnitcherStatus>()
   const [busy, setBusy] = useState(false)
+  const [token, setToken] = useState('')
   useEffect(() => void api.snitcher.status().then(setSt), [])
+  const saveToken = (value: string) =>
+    void run(() => api.snitcher.setToken(value)).then(() => setToken(''))
   const run = async (f: () => Promise<SnitcherStatus>) => {
     setBusy(true)
     setSt(await f())
@@ -107,8 +110,29 @@ function Snitcher({ sealedByDefault, onChange }: { sealedByDefault: boolean; onC
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run(api.snitcher.chooseDir)}>Choose…</button>
         {st?.dir && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run(api.snitcher.checkNow)}>Check now</button>}
       </div>
+      <div className="path-row">
+        <input
+          type="password"
+          value={token}
+          placeholder={st?.hasToken ? 'Login token saved' : 'Paste the token from claude setup-token'}
+          aria-label="Login token for sealed sessions"
+          autoComplete="off"
+          onChange={(e) => setToken(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && token.trim()) {
+              e.preventDefault()
+              saveToken(token)
+            }
+          }}
+        />
+        <button type="button" className="btn-secondary" disabled={busy || !token.trim()} onClick={() => saveToken(token)}>Save token</button>
+        {st?.hasToken && <button type="button" className="btn-secondary" disabled={busy} onClick={() => saveToken('')}>Remove</button>}
+      </div>
       <div className="hint">
         {busy ? 'Working…' : [st?.message, st?.checkedAt && `Checked ${new Date(st.checkedAt).toLocaleString()}`].filter(Boolean).join(' · ') || 'The folder of snitcher’s git clone. Once a day Moderateset pulls it and runs install.sh.'}
+      </div>
+      <div className="hint">
+        The container can’t read your Mac’s login (it’s in the Keychain), so sealed sessions log in with a long-lived token: run <code>claude setup-token</code> in a shell. Stored encrypted with the Keychain.
       </div>
     </div>
   )

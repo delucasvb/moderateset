@@ -122,8 +122,8 @@ test('patchSettings: a change from the dialog never touches the open tabs', () =
 })
 
 test('snitcher settings: kept by main, cleaned on load', () => {
-  const cur = { ...DEF, snitcherDir: '/repo/snitcher', snitcherCheckedAt: '2026-11-26T10:00:00Z', snitcherInstalled: 'abc' }
-  expect(patchSettings(cur, { snitcherDir: '/evil', snitcherInstalled: 'x', sealedByDefault: false }, DEF, '/h/.claude')).toEqual({ ...cur, sealedByDefault: false })
+  const cur = { ...DEF, snitcherDir: '/repo/snitcher', snitcherCheckedAt: '2026-11-26T10:00:00Z', snitcherInstalled: 'abc', snitcherToken: 'enc' }
+  expect(patchSettings(cur, { snitcherDir: '/evil', snitcherInstalled: 'x', snitcherToken: 'plain', sealedByDefault: false }, DEF, '/h/.claude')).toEqual({ ...cur, sealedByDefault: false })
   expect(cleanSettings({ snitcherDir: null }, DEF, '/h/.claude').snitcherDir).toBeNull() // skipped
   expect(cleanSettings({ snitcherDir: 'relative' }, DEF, '/h/.claude')).not.toHaveProperty('snitcherDir') // asked again
   expect(cleanSettings({ quickStarts: [{ id: 'a', folder: '/r', sealed: false }, { id: 'b', folder: '/r', sealed: 'no' }] }, DEF, '/h/.claude').quickStarts.map((q) => q.sealed)).toEqual([false, undefined])

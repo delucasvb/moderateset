@@ -65,13 +65,14 @@ export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: strin
     ...(o.snitcherDir === null || (typeof o.snitcherDir === 'string' && isAbsolute(o.snitcherDir)) ? { snitcherDir: o.snitcherDir } : {}),
     ...(typeof o.snitcherCheckedAt === 'string' ? { snitcherCheckedAt: o.snitcherCheckedAt } : {}),
     ...(typeof o.snitcherInstalled === 'string' ? { snitcherInstalled: o.snitcherInstalled } : {}),
+    ...(typeof o.snitcherToken === 'string' ? { snitcherToken: o.snitcherToken } : {}),
   }
 }
 
 /** Settings after a change from the dialog. Open tabs and snitcher's state are kept by main, so a patch never touches them. */
 export function patchSettings(current: Settings, patch: unknown, defaults: Settings, readOnlyDir: string): Settings {
-  const { openTabs, activeTab, snitcherDir, snitcherCheckedAt, snitcherInstalled } = current
-  const kept = { openTabs, activeTab, snitcherDir, snitcherCheckedAt, snitcherInstalled }
+  const { openTabs, activeTab, snitcherDir, snitcherCheckedAt, snitcherInstalled, snitcherToken } = current
+  const kept = { openTabs, activeTab, snitcherDir, snitcherCheckedAt, snitcherInstalled, snitcherToken }
   return cleanSettings({ ...current, ...(patch && typeof patch === 'object' ? patch : {}), ...kept }, defaults, readOnlyDir)
 }
 

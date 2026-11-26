@@ -96,6 +96,8 @@ export interface Settings {
   snitcherCheckedAt?: string
   /** Commit of snitcherDir that install.sh last installed. Set by main. */
   snitcherInstalled?: string
+  /** Long-lived Claude Code token (`claude setup-token`) for sealed sessions, encrypted with the Keychain (base64). Set by main. */
+  snitcherToken?: string
 }
 
 /** Snitcher's state, for the Settings dialog. */
@@ -104,6 +106,8 @@ export interface SnitcherStatus {
   checkedAt?: string
   /** Outcome of the last check or install, e.g. "Up to date" or "Update failed: …". */
   message?: string
+  /** A login token for sealed sessions is stored. */
+  hasToken: boolean
 }
 
 /** A tab to reopen: its session, whether Claude Code ran in it, how many shells it had. */
@@ -173,6 +177,8 @@ export interface Api {
     chooseDir(): Promise<SnitcherStatus>
     /** Look for updates now, and install them when no sealed session runs. */
     checkNow(): Promise<SnitcherStatus>
+    /** Store the token from `claude setup-token` (encrypted); empty removes it. */
+    setToken(token: string): Promise<SnitcherStatus>
   }
   onCommand(cb: (cmd: Command) => void): () => void
   /** A quick start was picked (dropdown or ⌥⌘1–9), by index in settings.quickStarts. */

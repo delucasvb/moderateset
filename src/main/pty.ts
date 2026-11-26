@@ -4,6 +4,7 @@
 import { spawn, type IPty } from 'node-pty'
 import { basename } from 'node:path'
 import { shellQuote } from '../shared/resume'
+import type { Sealed } from './snitcher'
 
 const ptys = new Map<string, IPty>()
 /** Session each Claude Code terminal runs. */
@@ -47,8 +48,8 @@ export function openPty(
   rows: number,
   on: PtyEvents,
   prompt?: string,
-  /** Run sealed: snitcher's launcher, with this folder (of a new enough bash) first on PATH. */
-  snitcher?: { launcher: string; bashDir: string },
+  /** Run sealed with snitcher. The token goes in through the environment, never the command line. */
+  snitcher?: Sealed,
 ): void {
   if (ptys.has(termId)) return
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
@@ -57,7 +58,7 @@ export function openPty(
   const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}${opening}`, shell: '' }[kind]
   const bin = snitcher ? `export PATH=${shellQuote(snitcher.bashDir)}:"$PATH"; exec ${shellQuote(snitcher.launcher)}` : 'exec claude'
   const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `${bin} ${claude}`]
-  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
+  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: { ...env(), ...(snitcher && { CLAUDE_CODE_OAUTH_TOKEN: snitcher.oauthToken }) } })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
   if (snitcher) sealed.add(termId)
@@ -75,7 +76,7 @@ export function openPty(
 }
 
 /**
- * Start a sealed Claude Code terminal once `ready` (the snitcher checks) resolves to a bash folder. Progress and
+ * Start a sealed Claude Code terminal once `ready` (the snitcher checks) resolves. Progress and
  * a failure show in the terminal; after a failure it exits. Closing it before then cancels the start.
  */
 export async function openSealedPty(
@@ -87,8 +88,7 @@ export async function openSealedPty(
   rows: number,
   on: PtyEvents,
   prompt: string | undefined,
-  launcher: string,
-  ready: (say: (text: string) => void) => Promise<string>,
+  ready: (say: (text: string) => void) => Promise<Sealed>,
 ): Promise<void> {
   if (ptys.has(termId) || waiting.has(termId)) return
   const size = { cols, rows }
@@ -96,10 +96,10 @@ export async function openSealedPty(
   sessionOf.set(termId, sessionId) // counts as running: no second resume meanwhile
   const say = (text: string) => waiting.get(termId) === size && on.data(termId, text.replace(/\r?\n/g, '\r\n'))
   try {
-    const bashDir = await ready(say)
+    const sealedWith = await ready(say)
     if (waiting.get(termId) !== size) return
     waiting.delete(termId)
-    openPty(termId, sessionId, kind, cwd, size.cols, size.rows, on, prompt, { launcher, bashDir })
+    openPty(termId, sessionId, kind, cwd, size.cols, size.rows, on, prompt, sealedWith)
   } catch (e) {
     say(`\n\x1b[31m${e instanceof Error ? e.message : String(e)}\x1b[0m\n`)
     if (waiting.get(termId) !== size) return
