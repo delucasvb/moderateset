@@ -60,7 +60,11 @@
     "mac": {
       "category": "public.app-category.developer-tools",
       "target": "dir",
-      "identity": null
+      "type": "development",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Terminals in Moderateset run your shell and Claude Code, which can connect to devices on your local network."
+      }
     },
     "electronLanguages": [
       "en"
