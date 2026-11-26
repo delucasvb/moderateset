@@ -130,6 +130,9 @@ export function TerminalView({ id, active, font, fontSize, claude }: Props) {
       if (text !== undefined) api.writeClipboard(text)
       return true
     })
+    // Claude Code (fullscreen) takes the mouse for its own selection, which xterm can't copy (Cmd+C, right-click › Copy).
+    // So a drag selects here, as Option-drag does; the wheel still goes to Claude Code, which scrolls its conversation.
+    if (claude) el.addEventListener('mousedown', (e) => e.button === 0 && Object.defineProperty(e, 'altKey', { value: true }), true)
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       term.focus() // Copy and Paste act on the focused terminal
