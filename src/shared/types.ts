@@ -138,7 +138,7 @@ export type SessionAction = 'resume' | 'side' | 'copy' | 'pin' | 'shell' | 'move
 /** Menu and shortcut commands sent from main. */
 export type Command =
   | 'newSession'
-  | 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'toggleSessions' | 'search' | 'settings'
+  | 'copy' | 'pin' | 'closeTab' | 'nextTab' | 'prevTab' | 'toggleDetails' | 'toggleSessions' | 'palette' | 'search' | 'settings'
   | 'newShell' | 'toggleShells' | 'nextShell' | 'prevShell'
   | 'moveToOtherSide' | 'focusLeft' | 'focusRight'
 

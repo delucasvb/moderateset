@@ -83,6 +83,7 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Search', accelerator: 'Cmd+F', click: send('search') },
+        { label: 'Command Palette…', accelerator: 'Cmd+Shift+P', click: send('palette') },
         { label: 'Toggle Sessions', accelerator: 'Cmd+B', click: send('toggleSessions') },
         { label: 'Toggle Details', accelerator: 'Cmd+I', click: send('toggleDetails') },
         { type: 'separator' },

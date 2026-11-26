@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import type { Command, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 import { QuickStartDialog } from './QuickStartDialog'
+import { CommandPalette } from './CommandPalette'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
 import { api, cannotCopy, cannotResume, title } from './format'
@@ -332,6 +333,11 @@ export function App() {
   const [newOpen, setNewOpen] = useState(false)
   // Quick start whose values are being asked for.
   const [asking, setAsking] = useState<QuickStart>()
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const runQuickStart = (q: QuickStart) => {
+    if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
+    void startSession(q.folder, q.prompt, q.sealed ?? settings?.sealedByDefault ?? true).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+  }
   // Terminal whose find bar is open (Cmd+F with focus in a terminal).
   const [findTerm, setFindTerm] = useState<string>()
   // A find bar belongs to one terminal: switching sessions closes it.
@@ -373,6 +379,7 @@ export function App() {
     toggleSessions: () => setListOpen((o) => !o),
     search: openFind,
     settings: () => setSettingsOpen(true),
+    palette: () => setPaletteOpen(true),
     newShell: () => selected && newShell(selected.id),
     // Like VS Code: with no shells yet, this opens one.
     toggleShells: () => {
@@ -410,9 +417,7 @@ export function App() {
   useEffect(() =>
     api.onQuickStart((i) => {
       const q = settings?.quickStarts[i]
-      if (!q) return
-      if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
-      void startSession(q.folder, q.prompt, q.sealed ?? settings.sealedByDefault).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+      if (q) runQuickStart(q)
     }),
   )
   useEffect(() =>
@@ -588,6 +593,9 @@ export function App() {
           }
           onClose={() => setNewOpen(false)}
         />
+      )}
+      {paletteOpen && settings && (
+        <CommandPalette quickStarts={settings.quickStarts} onRun={runQuickStart} onManage={() => setSettingsOpen(true)} onClose={() => setPaletteOpen(false)} />
       )}
       {asking && (
         <QuickStartDialog
