@@ -61,7 +61,9 @@ export function openPty(
   const bin = snitcher ? `export PATH=${shellQuote(snitcher.bashDir)}:"$PATH"; exec ${shellQuote(snitcher.launcher)}` : 'exec claude'
   const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `${bin} ${claude}`]
   // Claude Code's fullscreen renderer: its prompt stays at the bottom while the conversation scrolls. Overrides the user's `tui` setting for this terminal only.
-  const fullscreen = kind === 'shell' ? {} : { CLAUDE_CODE_NO_FLICKER: '1' }
+  // Mouse clicks off: Claude Code keeps the wheel, and a drag selects in the terminal (Cmd+C copies). With them on, it also
+  // asks for every mouse move, and each report clears xterm's selection.
+  const fullscreen = kind === 'shell' ? {} : { CLAUDE_CODE_NO_FLICKER: '1', CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' }
   const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: { ...env(), ...fullscreen, ...(snitcher && { CLAUDE_CODE_OAUTH_TOKEN: snitcher.oauthToken }) } })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)

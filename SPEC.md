@@ -182,7 +182,7 @@ cd '<cwd>' && claude --resume <session-id>
 
 A sealed session uses `~/.local/bin/snitcher-claude` in place of `claude`.
 
-Claude Code runs with its fullscreen renderer (`CLAUDE_CODE_NO_FLICKER=1`, whatever the user's `tui` setting): its prompt stays at the bottom while the conversation scrolls. Shells don't get the variable.
+Claude Code runs with its fullscreen renderer (`CLAUDE_CODE_NO_FLICKER=1`, whatever the user's `tui` setting): its prompt stays at the bottom while the conversation scrolls. Its mouse clicks are off (`CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1`): it keeps the wheel, and a drag selects in the terminal. With clicks on, it asks for every mouse move, and each report clears the terminal's selection. Shells don't get these variables.
 
 - Paths are shell-quoted so folders with spaces work
 - If `cwd` no longer exists, Play and Copy are disabled with a tooltip
