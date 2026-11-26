@@ -48,7 +48,13 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
             <span>Notes</span>
             <textarea className="mono" rows={7} value={s.notes} placeholder="Where we are / still to ask" onChange={(e) => onChange({ notes: e.target.value })} />
           </label>
-          <div className="hint">Saved automatically</div>
+          {!s.historyMissing && (
+            <label className="check">
+              <input type="checkbox" checked={!!s.sealed} onChange={(e) => onChange({ sealed: e.target.checked })} />
+              <span>Sealed with snitcher</span>
+            </label>
+          )}
+          <div className="hint">Saved automatically{s.historyMissing ? '' : '. Sealed applies from the next resume'}</div>
 
           <div className="facts">
             <div className="section">FROM CLAUDE CODE</div>

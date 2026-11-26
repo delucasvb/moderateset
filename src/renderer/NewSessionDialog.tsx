@@ -6,11 +6,13 @@ import { PromptField } from './PromptField'
 interface Props {
   /** Folder to start with, e.g. the last one used. */
   initialFolder: string
+  /** Whether "Sealed" starts ticked. */
+  sealedByDefault: boolean
   /** Folders of existing sessions, most recent first; suggested when they match what's typed. */
   recentFolders: string[]
-  onStart: (folder: string, prompt: string) => Promise<boolean>
-  /** Save the folder and prompt as a quick start under `name`. */
-  onSaveQuickStart: (name: string, folder: string, prompt: string) => void
+  onStart: (folder: string, prompt: string, sealed: boolean) => Promise<boolean>
+  /** Save the folder, prompt and sealed choice as a quick start under `name`. */
+  onSaveQuickStart: (name: string, folder: string, prompt: string, sealed: boolean) => void
   onClose: () => void
 }
 
@@ -19,18 +21,19 @@ const suggestName = (folder: string, prompt: string) =>
   prompt.trim().split(/\s+/).slice(0, 4).join(' ').slice(0, 40) || folder.replace(/\/+$/, '').split('/').pop() || folder
 
 /** Folder (with autocomplete) and an optional opening prompt for a new Claude Code session. */
-export function NewSessionDialog({ initialFolder, recentFolders, onStart, onSaveQuickStart, onClose }: Props) {
+export function NewSessionDialog({ initialFolder, sealedByDefault, recentFolders, onStart, onSaveQuickStart, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const [folder, setFolder] = useState(tildify(initialFolder))
   const [prompt, setPrompt] = useState('')
+  const [sealed, setSealed] = useState(sealedByDefault)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [quickName, setQuickName] = useState<string>() // shown while naming a new quick start
   const [savedQuick, setSavedQuick] = useState(false)
   const saveQuick = () => {
     if (!quickName?.trim() || !folder.trim()) return
-    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt)
+    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, sealed)
     setQuickName(undefined)
     setSavedQuick(true)
   }
@@ -43,7 +46,7 @@ export function NewSessionDialog({ initialFolder, recentFolders, onStart, onSave
   const start = async () => {
     if (!folder.trim() || busy) return
     setBusy(true)
-    const ok = await onStart(folder.trim(), prompt)
+    const ok = await onStart(folder.trim(), prompt, sealed)
     setBusy(false)
     if (ok) ref.current?.close()
     else setError('Folder not found')
@@ -86,6 +89,11 @@ export function NewSessionDialog({ initialFolder, recentFolders, onStart, onSave
             />
             <div className="hint">⌘↩ to start. / at the start suggests commands.</div>
           </div>
+          <label className="check">
+            <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
+            <span>Sealed with snitcher</span>
+          </label>
+          <div className="hint">Claude Code runs in a podman container that sees only this folder and reaches only allowed hosts.</div>
           {quickName !== undefined && (
             <div className="field save-quick">
               <span>Quick start name</span>

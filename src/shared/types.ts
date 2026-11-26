@@ -22,6 +22,8 @@ export interface Meta {
   order?: number
   notes: string
   links: Link[]
+  /** Runs sealed in a podman container with snitcher (new, resume and Copy). */
+  sealed?: boolean
 }
 
 /** Facts read from one Claude Code session file. */
@@ -69,6 +71,8 @@ export interface QuickStart {
   prompt: string
   /** Fixed folder; may start with ~. */
   folder: string
+  /** Run sealed with snitcher. Unset: the default from Settings. */
+  sealed?: boolean
 }
 
 export interface Settings {
@@ -84,6 +88,29 @@ export interface Settings {
   openTabs: OpenTab[]
   /** Session of the selected tab at quit. */
   activeTab?: string
+  /** New sessions start sealed with snitcher unless unticked. */
+  sealedByDefault: boolean
+  /** Local git clone of snitcher, kept up to date. null: the user skipped it (no updates). Unset: not asked yet. Set by main. */
+  snitcherDir?: string | null
+  /** Last update check (ISO time). Set by main. */
+  snitcherCheckedAt?: string
+  /** Commit of snitcherDir that install.sh last installed. Set by main. */
+  snitcherInstalled?: string
+  /** Long-lived Claude Code token (`claude setup-token`) for sealed sessions, encrypted with the Keychain (base64). Set by main. */
+  snitcherToken?: string
+  /** When the token was saved (ISO time): it lasts a year. Set by main. */
+  snitcherTokenSavedAt?: string
+}
+
+/** Snitcher's state, for the Settings dialog. */
+export interface SnitcherStatus {
+  dir?: string | null
+  checkedAt?: string
+  /** Outcome of the last check or install, e.g. "Up to date" or "Update failed: …". */
+  message?: string
+  /** A login token for sealed sessions is stored. */
+  hasToken: boolean
+  tokenSavedAt?: string
 }
 
 /** A tab to reopen: its session, whether Claude Code ran in it, how many shells it had. */
@@ -131,7 +158,7 @@ export interface Api {
    * Start a new Claude Code session in `cwd` (may start with ~), optionally with an opening prompt.
    * Returns its id, or undefined if the folder doesn't exist.
    */
-  newSession(cwd: string, prompt?: string): Promise<string | undefined>
+  newSession(cwd: string, prompt: string, sealed: boolean): Promise<string | undefined>
   /** Subfolders for autocomplete: of `partial` if it ends in /, else siblings starting with its last part. */
   listDirs(partial: string): Promise<string[]>
   /** The session's conversation (prompts and replies, no tool calls). Empty before its first prompt. */
@@ -147,6 +174,15 @@ export interface Api {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   /** Native folder picker; undefined when cancelled. */
   pickFolder(title: string, defaultPath?: string): Promise<string | undefined>
+  snitcher: {
+    status(): Promise<SnitcherStatus>
+    /** Ask for the folder of snitcher's clone (or where to install it). */
+    chooseDir(): Promise<SnitcherStatus>
+    /** Look for updates now, and install them when no sealed session runs. */
+    checkNow(): Promise<SnitcherStatus>
+    /** Store the token from `claude setup-token` (encrypted); empty removes it. */
+    setToken(token: string): Promise<SnitcherStatus>
+  }
   onCommand(cb: (cmd: Command) => void): () => void
   /** A quick start was picked (dropdown or ⌥⌘1–9), by index in settings.quickStarts. */
   onQuickStart(cb: (index: number) => void): () => void

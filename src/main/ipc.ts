@@ -7,7 +7,8 @@ import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'ele
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { listSlashCommands } from './commands'
 import { shellFolder } from './worktree'
-import { closePty, followSession, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
+import { closePty, followSession, isRunning, openPty, openSealedPty, resizePty, sealedRunning, SHELL_TERM, writePty } from './pty'
+import { setupSnitcher } from './snitcher'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
 import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
@@ -106,6 +107,15 @@ export async function setupIpc(
     savingSettings = savingSettings.then(() => writeJsonAtomic(settingsFile, next)).catch((e) => console.error('saving settings failed', e))
     return savingSettings
   }
+  const snitcher = setupSnitcher({
+    settings: () => settings,
+    save: (patch) => {
+      settings = { ...settings, ...patch }
+      void saveSettings()
+    },
+    win,
+    sealedRunning,
+  })
   ipcMain.handle('settings:get', () => settings)
   ipcMain.handle('settings:set', async (_e, patch: unknown) => {
     const next = patchSettings(settings, patch, defaults, claudeDir)
@@ -242,7 +252,7 @@ export async function setupIpc(
   // Opening prompts wait here until the session's terminal starts; sent once, never on a restart.
   const openingPrompts = new Map<string, string>()
 
-  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown) => {
+  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, sealed: unknown) => {
     const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
     if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
     const prompt = typeof promptIn === 'string' ? promptIn.trim() : ''
@@ -252,7 +262,7 @@ export async function setupIpc(
       openingPrompts.set(n.id, prompt)
     }
     fresh.set(n.id, n)
-    meta[n.id] = { ...meta[n.id], status: 'In Progress' } // new work; existing sessions default to Parked
+    meta[n.id] = { ...meta[n.id], status: 'In Progress', ...(sealed === true && { sealed: true }) } // new work; existing sessions default to Parked
     scheduleSave()
     push()
     return n.id
@@ -283,10 +293,11 @@ export async function setupIpc(
     const prompt = kind === 'new' ? openingPrompts.get(h.id) : undefined
     openingPrompts.delete(h.id)
     const cwd = kind === 'shell' ? shellFolder(h.cwd, h.lastCwd) : h.cwd
-    openPty(termId, h.id, kind, cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
-      data: (sid, data) => send('pty:data', sid, data),
-      exit: (sid, code) => send('pty:exit', sid, code),
-    }, prompt)
+    const size = [Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24] as const
+    const on = { data: (sid: string, data: string) => send('pty:data', sid, data), exit: (sid: string, code: number) => send('pty:exit', sid, code) }
+    // Shells always run on the Mac; only Claude Code is sealed.
+    if (kind !== 'shell' && meta[h.id]?.sealed) void openSealedPty(termId, h.id, kind, cwd, ...size, on, prompt, snitcher.ready)
+    else openPty(termId, h.id, kind, cwd, ...size, on, prompt)
     return true
   })
   ipcMain.on('pty:write', (_e, id: unknown, data: unknown) => typeof id === 'string' && typeof data === 'string' && writePty(id, data))
@@ -321,7 +332,7 @@ export async function setupIpc(
   ipcMain.handle('copy:resume', async (_e, id: unknown) => {
     const h = resumable(id)
     if (!h || isRunning(h.id)) return undefined
-    const cmd = resumeCommand(h.cwd, h.id)
+    const cmd = resumeCommand(h.cwd, h.id, meta[h.id]?.sealed === true)
     await clipboard.writeText(cmd)
     return cmd
   })
@@ -344,4 +355,5 @@ export const defaultSettings = (home: string, userData: string): Settings => ({
   askDoneOnClose: true,
   quickStarts: [],
   openTabs: [],
+  sealedByDefault: true,
 })

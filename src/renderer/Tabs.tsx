@@ -3,7 +3,7 @@ import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable 
 import type { Session } from '../shared/types'
 import { title } from './format'
 import { useEffect, useRef } from 'react'
-import { CloseIcon } from './icons'
+import { CloseIcon, LockIcon } from './icons'
 
 interface Props {
   tabs: string[]
@@ -60,6 +60,7 @@ function Tab({ id, s, active, onSelect, onClose, onMenu }: { id: string; s: Sess
       }}
     >
       <button type="button" className="tab-title" onClick={() => onSelect(id)}>
+        {s.sealed && <span className="sealed" title="Sealed with snitcher"><LockIcon /></span>}
         {title(s)}
       </button>
       <button type="button" className="tab-close" onClick={() => onClose(id)} aria-label="Close tab" title="Close tab (ends Claude Code and its shells)">

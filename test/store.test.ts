@@ -64,7 +64,7 @@ test('merge order: pinned first; unordered (newest first) above ordered', () => 
   expect(merge(history, meta, () => true).map((s) => s.id)).toEqual(['p', 'new', 'mid', 'old', 'o2', 'o1'])
 })
 
-const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false, askDoneOnClose: true, quickStarts: [], openTabs: [] }
+const DEF = { historyDir: '/h/.claude/projects', metaFile: '/data/sessions.json', terminalFont: 'Menlo', terminalFontSize: 13, hideDone: false, askDoneOnClose: true, quickStarts: [], openTabs: [], sealedByDefault: true }
 
 test('cleanSettings: keeps valid values, falls back on bad ones', () => {
   expect(cleanSettings({ historyDir: '/x/', terminalFontSize: 15.4, hideDone: true, junk: 1 }, DEF, '/h/.claude')).toEqual({ ...DEF, historyDir: '/x', terminalFontSize: 15, hideDone: true })
@@ -119,6 +119,16 @@ test('patchSettings: a change from the dialog never touches the open tabs', () =
   const cur = { ...DEF, openTabs: [{ id: 'a', claude: true, shells: 1, panelOpen: true, group: 0, active: true }], activeTab: 'a' }
   const next = patchSettings(cur, { hideDone: true, openTabs: [], activeTab: 'x' }, DEF, '/h/.claude')
   expect(next).toEqual({ ...cur, hideDone: true })
+})
+
+test('snitcher settings: kept by main, cleaned on load', () => {
+  const cur = { ...DEF, snitcherDir: '/repo/snitcher', snitcherCheckedAt: '2026-11-26T10:00:00Z', snitcherInstalled: 'abc', snitcherToken: 'enc', snitcherTokenSavedAt: '2026-11-26T10:00:00Z' }
+  expect(patchSettings(cur, { snitcherDir: '/evil', snitcherInstalled: 'x', snitcherToken: 'plain', snitcherTokenSavedAt: 'x', sealedByDefault: false }, DEF, '/h/.claude')).toEqual({ ...cur, sealedByDefault: false })
+  expect(cleanSettings({ snitcherDir: null }, DEF, '/h/.claude').snitcherDir).toBeNull() // skipped
+  expect(cleanSettings({ snitcherDir: 'relative' }, DEF, '/h/.claude')).not.toHaveProperty('snitcherDir') // asked again
+  expect(cleanSettings({ quickStarts: [{ id: 'a', folder: '/r', sealed: false }, { id: 'b', folder: '/r', sealed: 'no' }] }, DEF, '/h/.claude').quickStarts.map((q) => q.sealed)).toEqual([false, undefined])
+  expect(cleanPatch({ sealed: true })).toEqual({ sealed: true })
+  expect(cleanPatch({ sealed: 'yes' })).toEqual({})
 })
 
 test('continuations: only to sessions in history; latestOf follows the chain and stops at a cycle', () => {

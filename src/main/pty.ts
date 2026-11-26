@@ -4,12 +4,19 @@
 import { spawn, type IPty } from 'node-pty'
 import { basename } from 'node:path'
 import { shellQuote } from '../shared/resume'
+import type { Sealed, Terminal } from './snitcher'
 
 const ptys = new Map<string, IPty>()
 /** Session each Claude Code terminal runs. */
 const sessionOf = new Map<string, string>()
 /** When each terminal last printed something. */
 const lastOutput = new Map<string, number>()
+/** Claude Code terminals that run sealed with snitcher. */
+const sealed = new Set<string>()
+/** Sealed terminals waiting for their checks (podman machine, install), with their latest size. Closing one cancels its start. */
+const waiting = new Map<string, { cols: number; rows: number }>()
+/** Commands a waiting terminal runs for its checks (e.g. `claude setup-token`). They get its input. */
+const helpers = new Map<string, IPty>()
 
 /** Matches a shell terminal id and captures its session id. */
 export const SHELL_TERM = /^(.+):shell:\d+$/
@@ -43,16 +50,20 @@ export function openPty(
   rows: number,
   on: PtyEvents,
   prompt?: string,
+  /** Run sealed with snitcher. The token goes in through the environment, never the command line. */
+  snitcher?: Sealed,
 ): void {
   if (ptys.has(termId)) return
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
   const shell = process.env.SHELL || '/bin/zsh'
   const opening = prompt ? ` ${shellQuote(prompt)}` : ''
   const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}${opening}`, shell: '' }[kind]
-  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec claude ${claude}`]
-  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
+  const bin = snitcher ? `export PATH=${shellQuote(snitcher.bashDir)}:"$PATH"; exec ${shellQuote(snitcher.launcher)}` : 'exec claude'
+  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `${bin} ${claude}`]
+  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: { ...env(), ...(snitcher && { CLAUDE_CODE_OAUTH_TOKEN: snitcher.oauthToken }) } })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
+  if (snitcher) sealed.add(termId)
   p.onData((d) => {
     lastOutput.set(termId, Date.now())
     on.data(termId, d)
@@ -61,14 +72,76 @@ export function openPty(
     if (ptys.get(termId) !== p) return // closed by us; a new one may already run
     ptys.delete(termId)
     sessionOf.delete(termId)
+    sealed.delete(termId)
     on.exit(termId, exitCode)
   })
 }
 
-export const writePty = (id: string, data: string) => ptys.get(id)?.write(data)
+/**
+ * Start a sealed Claude Code terminal once `ready` (the snitcher checks) resolves. Progress and
+ * a failure show in the terminal; after a failure it exits. Closing it before then cancels the start.
+ */
+export async function openSealedPty(
+  termId: string,
+  sessionId: string,
+  kind: 'claude' | 'new',
+  cwd: string,
+  cols: number,
+  rows: number,
+  on: PtyEvents,
+  prompt: string | undefined,
+  ready: (term: Terminal) => Promise<Sealed>,
+): Promise<void> {
+  if (ptys.has(termId) || waiting.has(termId)) return
+  const size = { cols, rows }
+  waiting.set(termId, size)
+  sessionOf.set(termId, sessionId) // counts as running: no second resume meanwhile
+  const say = (text: string) => waiting.get(termId) === size && on.data(termId, text.replace(/\r?\n/g, '\r\n'))
+  const run = (script: string, stop: (out: string) => boolean) =>
+    new Promise<string>((resolve) => {
+      if (waiting.get(termId) !== size) return resolve('')
+      // ponytail: at least 200 columns, so a long token prints on one line (Ink wraps at the width it is given).
+      const p = spawn(process.env.SHELL || '/bin/zsh', ['-l', '-i', '-c', script], { name: 'xterm-256color', cwd, cols: Math.max(size.cols, 200), rows: size.rows, env: env() })
+      helpers.set(termId, p)
+      let out = ''
+      let stopping = false
+      p.onData((d) => {
+        out += d
+        if (waiting.get(termId) === size) on.data(termId, d)
+        if (!stopping && stop(out)) {
+          stopping = true
+          setTimeout(() => p.kill(), 1500) // let the user see it
+        }
+      })
+      p.onExit(() => {
+        if (helpers.get(termId) === p) helpers.delete(termId)
+        resolve(out)
+      })
+    })
+  try {
+    const sealedWith = await ready({ say, run })
+    if (waiting.get(termId) !== size) return
+    waiting.delete(termId)
+    openPty(termId, sessionId, kind, cwd, size.cols, size.rows, on, prompt, sealedWith)
+  } catch (e) {
+    say(`\n\x1b[31m${e instanceof Error ? e.message : String(e)}\x1b[0m\n`)
+    if (waiting.get(termId) !== size) return
+    waiting.delete(termId)
+    sessionOf.delete(termId)
+    on.exit(termId, 1)
+  }
+}
+
+/** Whether a sealed Claude Code session runs (or is about to start). */
+export const sealedRunning = () => sealed.size > 0 || waiting.size > 0
+
+export const writePty = (id: string, data: string) => (ptys.get(id) ?? helpers.get(id))?.write(data)
 
 export function resizePty(id: string, cols: number, rows: number) {
-  if (cols > 0 && rows > 0) ptys.get(id)?.resize(Math.floor(cols), Math.floor(rows))
+  if (!(cols > 0 && rows > 0)) return
+  ptys.get(id)?.resize(Math.floor(cols), Math.floor(rows))
+  const w = waiting.get(id)
+  if (w) Object.assign(w, { cols: Math.floor(cols), rows: Math.floor(rows) })
 }
 
 // Killed processes that haven't reported their exit yet.
@@ -76,10 +149,13 @@ const dying = new Set<Promise<void>>()
 
 /** End the process. It stops counting as running at once. */
 export function closePty(id: string) {
+  waiting.delete(id)
+  helpers.get(id)?.kill()
   const p = ptys.get(id)
   if (!p) return
   ptys.delete(id)
   sessionOf.delete(id)
+  sealed.delete(id)
   lastOutput.delete(id)
   const done = new Promise<void>((resolve) => p.onExit(() => resolve()))
   dying.add(done)

@@ -84,12 +84,24 @@ Two sources, merged by session ID: Claude Code's history (read-only) and my own 
 | `order` | Me | Manual sort position |
 | `notes` | Me | Markdown: where we are, what to ask next |
 | `links` | Me | Empty for now; reserved for tasks (see Future-proofing) |
+| `sealed` | Me | Runs sealed with snitcher (see Sealed sessions). Set at the start, can be changed in the details panel; applies from the next resume |
 
 Whether a session is running is runtime state only. The open tabs are saved in settings.json (each tab's session, whether Claude Code ran in it, its number of shells, whether the shell panel was open, and the selected tab), so they reopen at the next launch.
 
 **Settings**
 
 - Location: `~/Library/Application Support/Moderateset/settings.json`, separate from `sessions.json` (it holds the metadata file location)
+- Also holds snitcher's state, written by the app only: the folder of its git clone (`null` when the user skipped), the time of the last update check, the commit `install.sh` last installed, and the encrypted login token and when it was saved
+
+## Sealed sessions (snitcher)
+
+[snitcher](https://github.com/mlippens/snitcher) runs Claude Code in a podman container. The container sees only the session's folder (for a git repo, the folder that holds the main checkout) and reaches only the hosts on snitcher's allowlist. Moderateset manages it in the background:
+
+- **Start:** a sealed session runs `~/.local/bin/snitcher-claude` instead of `claude`, with the same arguments. Before the start, the app makes sure that snitcher is installed, that a bash 4.4 or newer is available (snitcher needs it; macOS ships 3.2), and that the default podman machine exists and runs (it creates and starts it when needed). Progress shows in the tab. When something is missing, the tab shows what to fix (e.g. `brew install podman`) and exits. Closing the tab before the start cancels it. Shells next to a sealed session run on the Mac, not in the container
+- **First sealed start:** when the location of snitcher's clone is not known, the app asks once. If snitcher is installed: "Where is snitcher's git clone?" (Choose Folder… / Skip; Skip turns off updates). If not: it asks for a folder, clones the repo there (into a `snitcher` subfolder, unless the folder already is a clone) and runs `install.sh`. A folder counts as a clone when its `origin` is github.com/mlippens/snitcher
+- **Updates:** at launch and then every hour, if the last check is more than a day old: `git fetch`, then `git pull --ff-only` when there are new commits. `install.sh` runs when the clone's commit differs from the installed one, but only while no sealed session runs (it replaces the scripts they run); otherwise at a later check. Failures (offline, local changes, no upstream) never interrupt; they show in Settings
+- **Login:** on macOS, Claude Code keeps its login in the Keychain, which the container can't read. Copying it in is not safe: refresh tokens work only once, so a refresh in the container would log the Mac out. Sealed sessions log in with a long-lived token from `claude setup-token` instead, stored encrypted with the Keychain (Electron safeStorage) in settings.json. The app passes it to sealed terminals only, as `CLAUDE_CODE_OAUTH_TOKEN` in the environment (never on a command line); snitcher forwards it into the container. When a sealed start has no token, or its token is a year old (they last a year), it asks "Get Token": it runs `claude setup-token` in that tab (the user logs in in the browser), takes the token from its output and saves it. Cancel, or no token in the output, ends the start with a hint. A token can also be pasted in Settings
+- **Per-project config:** snitcher's own `.snitcher.toml` in the project folder (sidecar services, environment). Moderateset doesn't read it
 
 ## Screens
 
@@ -130,6 +142,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 - Metadata file location
 - Terminal font and size
 - Hide sessions marked Done: on/off (hides the Done section; search and the Done filter still show them)
+- Snitcher: Start new sessions sealed (default on); the folder of snitcher's clone (Choose…), Check now, and the result of the last check; the login token for sealed sessions (Save token / Remove)
 
 ## Actions
 
@@ -137,8 +150,8 @@ Every action works from both the list row and the detail pane, and from the keyb
 
 | Action | Behaviour | Shortcut |
 | --- | --- | --- |
-| New session | "+ New session" at the top of All sessions, sticky with its header so it stays in view. Opens a dialog: a one-line Folder field with autocomplete (subfolders as you type, recent session folders; Tab completes, ↑↓ chooses) and an optional multi-line First prompt. Start (Enter, or ⌘↩ in the prompt) runs `claude --session-id <new uuid> ['<prompt>']` in a new tab; the prompt is sent once, never on a restart. The row shows the prompt (or "New session"), status In Progress, until Claude Code writes its history. Closed before any prompt, it disappears. Copy is available after the first prompt | Cmd+N |
-| Quick starts | Saved new-session presets (name, opening prompt or /command, fixed folder), like bookmarks. Started from the ▾ next to New session or Session › Quick Starts; the first nine with ⌥⌘1–9. Created with "Save as quick start" in the New session dialog; edited, reordered and removed in Settings (the folder field has the same autocomplete as in the New session dialog). Stored in settings.json. A prompt may ask for values: `{{name}}` placeholders (e.g. `/review-mr {{MR link}}`; a name used twice is asked once). Such a quick start shows with "…" in menus and opens a small sheet with one field per value and a live preview of the prompt; Start is enabled once all are filled. A link on the clipboard prefills the first field, selected | ⌥⌘1–9 |
+| New session | "+ New session" at the top of All sessions, sticky with its header so it stays in view. Opens a dialog: a one-line Folder field with autocomplete (subfolders as you type, recent session folders; Tab completes, ↑↓ chooses), an optional multi-line First prompt, and "Sealed with snitcher" (ticked by default, see Settings). Start (Enter, or ⌘↩ in the prompt) runs `claude --session-id <new uuid> ['<prompt>']` (or `snitcher-claude …` when sealed) in a new tab; the prompt is sent once, never on a restart. The row shows the prompt (or "New session"), status In Progress, until Claude Code writes its history. Closed before any prompt, it disappears. Copy is available after the first prompt | Cmd+N |
+| Quick starts | Saved new-session presets (name, opening prompt or /command, fixed folder, sealed or not), like bookmarks. Started from the ▾ next to New session or Session › Quick Starts; the first nine with ⌥⌘1–9. Created with "Save as quick start" in the New session dialog; edited, reordered and removed in Settings (the folder field has the same autocomplete as in the New session dialog). Stored in settings.json. A prompt may ask for values: `{{name}}` placeholders (e.g. `/review-mr {{MR link}}`; a name used twice is asked once). Such a quick start shows with "…" in menus and opens a small sheet with one field per value and a live preview of the prompt; Start is enabled once all are filled. A link on the clipboard prefills the first field, selected | ⌥⌘1–9 |
 | Prompt autocomplete | In prompt fields, "/" at the start suggests slash commands: Claude Code built-ins, your own commands and skills (~/.claude) and the folder's (.claude/commands, .claude/skills). Read-only | — |
 | Play | Opens a terminal tab in the app and resumes the session. Disabled while the session runs (selecting its row already shows its tab) | Enter, or double-click the row |
 | Copy | Copies the resume command to the clipboard, shows "Copied". Disabled while the session is open in a tab, to avoid a duplicate resume | Cmd+Shift+C |
@@ -165,6 +178,8 @@ Copy moves off Cmd+C, because inside a terminal Cmd+C must keep copying selected
 ```
 cd '<cwd>' && claude --resume <session-id>
 ```
+
+A sealed session uses `~/.local/bin/snitcher-claude` in place of `claude`.
 
 - Paths are shell-quoted so folders with spaces work
 - If `cwd` no longer exists, Play and Copy are disabled with a tooltip

@@ -316,8 +316,8 @@ export function App() {
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
   /** Start a fresh Claude Code session in a new tab. False if the folder doesn't exist. */
-  const startSession = async (folder: string, prompt: string) => {
-    const id = await api.newSession(folder, prompt)
+  const startSession = async (folder: string, prompt: string, sealed: boolean) => {
+    const id = await api.newSession(folder, prompt, sealed)
     if (!id) return false
     rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
@@ -412,7 +412,7 @@ export function App() {
       const q = settings?.quickStarts[i]
       if (!q) return
       if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
-      void startSession(q.folder, q.prompt).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+      void startSession(q.folder, q.prompt, q.sealed ?? settings.sealedByDefault).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
     }),
   )
   useEffect(() =>
@@ -580,10 +580,11 @@ export function App() {
       {newOpen && (
         <NewSessionDialog
           initialFolder={lastFolder() ?? api.home}
+          sealedByDefault={settings?.sealedByDefault ?? true}
           recentFolders={recentFolders}
           onStart={startSession}
-          onSaveQuickStart={(name, folder, prompt) =>
-            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt }] })
+          onSaveQuickStart={(name, folder, prompt, sealed) =>
+            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt, sealed }] })
           }
           onClose={() => setNewOpen(false)}
         />
@@ -592,7 +593,7 @@ export function App() {
         <QuickStartDialog
           key={asking.id}
           quickStart={asking}
-          onStart={(prompt) => startSession(asking.folder, prompt)}
+          onStart={(prompt) => startSession(asking.folder, prompt, asking.sealed ?? settings?.sealedByDefault ?? true)}
           onClose={() => setAsking(undefined)}
         />
       )}

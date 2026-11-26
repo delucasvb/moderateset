@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { QuickStart, Settings } from '../shared/types'
+import type { QuickStart, Settings, SnitcherStatus } from '../shared/types'
 import { api, tildify } from './format'
 import { CloseIcon } from './icons'
 import { PromptField } from './PromptField'
@@ -73,7 +73,9 @@ export function SettingsDialog({ settings: s, recentFolders, onChange, onClose }
           <span>Ask to mark a session Done when closing its tab</span>
         </label>
 
-        <QuickStarts list={s.quickStarts} recentFolders={recentFolders} onChange={(quickStarts) => onChange({ quickStarts })} />
+        <Snitcher sealedByDefault={s.sealedByDefault} onChange={onChange} />
+
+        <QuickStarts list={s.quickStarts} sealedByDefault={s.sealedByDefault} recentFolders={recentFolders} onChange={(quickStarts) => onChange({ quickStarts })} />
 
         <div className="actions">
           <button type="button" className="btn-primary" onClick={() => ref.current?.close()}>Done</button>
@@ -83,8 +85,62 @@ export function SettingsDialog({ settings: s, recentFolders, onChange, onClose }
   )
 }
 
+/** Sealed sessions: the default, and where snitcher's clone lives (kept up to date daily). */
+function Snitcher({ sealedByDefault, onChange }: { sealedByDefault: boolean; onChange: (patch: Partial<Settings>) => void }) {
+  const [st, setSt] = useState<SnitcherStatus>()
+  const [busy, setBusy] = useState(false)
+  const [token, setToken] = useState('')
+  useEffect(() => void api.snitcher.status().then(setSt), [])
+  const saveToken = (value: string) =>
+    void run(() => api.snitcher.setToken(value)).then(() => setToken(''))
+  const run = async (f: () => Promise<SnitcherStatus>) => {
+    setBusy(true)
+    setSt(await f())
+    setBusy(false)
+  }
+  return (
+    <div className="field">
+      <span>Snitcher</span>
+      <label className="check">
+        <input type="checkbox" checked={sealedByDefault} onChange={(e) => onChange({ sealedByDefault: e.target.checked })} />
+        <span>Start new sessions sealed</span>
+      </label>
+      <div className="path-row">
+        <span className="mono">{st?.dir ? tildify(st.dir) : st?.dir === null ? 'Skipped: not kept up to date' : 'Not set: asked at the first sealed start'}</span>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run(api.snitcher.chooseDir)}>Choose…</button>
+        {st?.dir && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run(api.snitcher.checkNow)}>Check now</button>}
+      </div>
+      <div className="path-row">
+        <input
+          type="password"
+          value={token}
+          placeholder={st?.hasToken ? 'Login token saved' : 'Paste the token from claude setup-token'}
+          aria-label="Login token for sealed sessions"
+          autoComplete="off"
+          onChange={(e) => setToken(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && token.trim()) {
+              e.preventDefault()
+              saveToken(token)
+            }
+          }}
+        />
+        <button type="button" className="btn-secondary" disabled={busy || !token.trim()} onClick={() => saveToken(token)}>Save token</button>
+        {st?.hasToken && <button type="button" className="btn-secondary" disabled={busy} onClick={() => saveToken('')}>Remove</button>}
+      </div>
+      <div className="hint">
+        {busy ? 'Working…' : [st?.message, st?.checkedAt && `Checked ${new Date(st.checkedAt).toLocaleString()}`].filter(Boolean).join(' · ') || 'The folder of snitcher’s git clone. Once a day Moderateset pulls it and runs install.sh.'}
+      </div>
+      <div className="hint">
+        The container can’t read your Mac’s login (it’s in the Keychain), so sealed sessions log in with a long-lived token from <code>claude setup-token</code>. Without a valid one, a sealed start gets one for you.
+        {st?.tokenSavedAt && ` Token saved ${new Date(st.tokenSavedAt).toLocaleDateString()}; it lasts a year.`}
+      </div>
+    </div>
+  )
+}
+
 /** Quick starts: one-click new sessions (the ▾ next to New session, and ⌥⌘1–9). */
-function QuickStarts({ list, recentFolders, onChange }: { list: QuickStart[]; recentFolders: string[]; onChange: (l: QuickStart[]) => void }) {
+function QuickStarts({ list, sealedByDefault, recentFolders, onChange }: { list: QuickStart[]; sealedByDefault: boolean; recentFolders: string[]; onChange: (l: QuickStart[]) => void }) {
   const update = (id: string, patch: Partial<QuickStart>) => onChange(list.map((q) => (q.id === id ? { ...q, ...patch } : q)))
   const move = (i: number, by: number) => {
     const l = [...list]
@@ -100,6 +156,7 @@ function QuickStarts({ list, recentFolders, onChange }: { list: QuickStart[]; re
         <QuickStartRow
           key={q.id}
           q={q}
+          sealedByDefault={sealedByDefault}
           recentFolders={recentFolders}
           shortcut={i < 9 ? `⌥⌘${i + 1}` : undefined}
           onChange={(p) => update(q.id, p)}
@@ -121,6 +178,7 @@ function QuickStarts({ list, recentFolders, onChange }: { list: QuickStart[]; re
 
 interface RowProps {
   q: QuickStart
+  sealedByDefault: boolean
   recentFolders: string[]
   shortcut?: string
   onChange: (p: Partial<QuickStart>) => void
@@ -130,7 +188,7 @@ interface RowProps {
 }
 
 /** Edits keep local state, so typing isn't disturbed while settings round-trip through main. */
-function QuickStartRow({ q, recentFolders, shortcut, onChange, onUp, onDown, onRemove }: RowProps) {
+function QuickStartRow({ q, sealedByDefault, recentFolders, shortcut, onChange, onUp, onDown, onRemove }: RowProps) {
   const [name, setName] = useState(q.name)
   const [folder, setFolder] = useState(q.folder)
   const [prompt, setPrompt] = useState(q.prompt)
@@ -170,6 +228,10 @@ function QuickStartRow({ q, recentFolders, shortcut, onChange, onUp, onDown, onR
         placeholder="Opening prompt or /command (optional)"
       />
       {placeholders(prompt).length > 0 && <div className="hint">Asks for: {placeholders(prompt).join(', ')}</div>}
+      <label className="check">
+        <input type="checkbox" checked={q.sealed ?? sealedByDefault} onChange={(e) => onChange({ sealed: e.target.checked })} />
+        <span>Sealed with snitcher</span>
+      </label>
     </div>
   )
 }
