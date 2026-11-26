@@ -91,7 +91,7 @@ Whether a session is running is runtime state only. The open tabs are saved in s
 **Settings**
 
 - Location: `~/Library/Application Support/Moderateset/settings.json`, separate from `sessions.json` (it holds the metadata file location)
-- Also holds snitcher's state, written by the app only: the folder of its git clone (`null` when the user skipped), the time of the last update check, and the commit `install.sh` last installed
+- Also holds snitcher's state, written by the app only: the folder of its git clone (`null` when the user skipped), the time of the last update check, the commit `install.sh` last installed, and the encrypted login token
 
 ## Sealed sessions (snitcher)
 
@@ -100,6 +100,7 @@ Whether a session is running is runtime state only. The open tabs are saved in s
 - **Start:** a sealed session runs `~/.local/bin/snitcher-claude` instead of `claude`, with the same arguments. Before the start, the app makes sure that snitcher is installed, that a bash 4.4 or newer is available (snitcher needs it; macOS ships 3.2), and that the default podman machine exists and runs (it creates and starts it when needed). Progress shows in the tab. When something is missing, the tab shows what to fix (e.g. `brew install podman`) and exits. Closing the tab before the start cancels it. Shells next to a sealed session run on the Mac, not in the container
 - **First sealed start:** when the location of snitcher's clone is not known, the app asks once. If snitcher is installed: "Where is snitcher's git clone?" (Choose Folder… / Skip; Skip turns off updates). If not: it asks for a folder, clones the repo there (into a `snitcher` subfolder, unless the folder already is a clone) and runs `install.sh`. A folder counts as a clone when its `origin` is github.com/mlippens/snitcher
 - **Updates:** at launch and then every hour, if the last check is more than a day old: `git fetch`, then `git pull --ff-only` when there are new commits. `install.sh` runs when the clone's commit differs from the installed one, but only while no sealed session runs (it replaces the scripts they run); otherwise at a later check. Failures (offline, local changes, no upstream) never interrupt; they show in Settings
+- **Login:** on macOS, Claude Code keeps its login in the Keychain, which the container can't read. Copying it in is not safe: refresh tokens work only once, so a refresh in the container would log the Mac out. Sealed sessions log in with a long-lived token from `claude setup-token` instead, pasted in Settings and stored encrypted with the Keychain (Electron safeStorage) in settings.json. The app passes it to sealed terminals only, as `CLAUDE_CODE_OAUTH_TOKEN` in the environment (never on a command line); snitcher forwards it into the container. Without a token, a sealed start says how to make one
 - **Per-project config:** snitcher's own `.snitcher.toml` in the project folder (sidecar services, environment). Moderateset doesn't read it
 
 ## Screens
@@ -141,7 +142,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 - Metadata file location
 - Terminal font and size
 - Hide sessions marked Done: on/off (hides the Done section; search and the Done filter still show them)
-- Snitcher: Start new sessions sealed (default on); the folder of snitcher's clone (Choose…), Check now, and the result of the last check
+- Snitcher: Start new sessions sealed (default on); the folder of snitcher's clone (Choose…), Check now, and the result of the last check; the login token for sealed sessions (Save token / Remove)
 
 ## Actions
 
