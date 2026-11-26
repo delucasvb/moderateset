@@ -12,10 +12,18 @@ const REPO = 'https://github.com/mlippens/snitcher.git'
 const LAUNCHER = join(homedir(), '.local', 'bin', 'snitcher-claude')
 const HOUR = 3600_000
 const DAY = 24 * HOUR
+/** `claude setup-token` tokens last a year; renew a day early. */
+const TOKEN_LIFE = 364 * DAY
 
 export const isSnitcherRemote = (url: string) => /github\.com[:/]mlippens\/snitcher(\.git)?\/?$/.test(url.trim())
 /** A daily check is due: never checked, or more than a day ago. */
 export const isDue = (checkedAt: string | undefined, now: number) => !checkedAt || !(now - Date.parse(checkedAt) < DAY)
+/** A token saved at `savedAt` has expired (or is about to). Unknown save time: assume it still works. */
+export const tokenExpired = (savedAt: string | undefined, now: number) => !!savedAt && !(now - Date.parse(savedAt) < TOKEN_LIFE)
+// eslint-disable-next-line no-control-regex -- strips terminal escape codes
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g
+/** The token in the terminal output of `claude setup-token`. */
+export const findToken = (out: string) => out.replace(ANSI, '').match(/sk-ant-oat\d+-[\w-]{20,}/)?.[0]
 
 /**
  * Run a script in the user's login shell, so PATH has Homebrew's tools also when the app starts from Finder.
@@ -41,6 +49,13 @@ export interface Sealed {
   launcher: string
   bashDir: string
   oauthToken: string
+}
+
+/** The terminal a sealed start shows in: print progress there, or run a command in it (the user can type). */
+export interface Terminal {
+  say: (text: string) => void
+  /** Run a login-shell script in the terminal; resolves with its output when it exits, or soon after `stop(output)` is true. */
+  run: (script: string, stop: (out: string) => boolean) => Promise<string>
 }
 
 const lastLine = (s: string) => s.split('\n').filter(Boolean).pop() ?? ''
@@ -71,7 +86,14 @@ export function setupSnitcher(deps: {
   sealedRunning: () => boolean
 }) {
   let message: string | undefined
-  const status = (): SnitcherStatus => ({ dir: deps.settings().snitcherDir, checkedAt: deps.settings().snitcherCheckedAt, message, hasToken: !!token() })
+  const status = (): SnitcherStatus => {
+    const s = deps.settings()
+    return { dir: s.snitcherDir, checkedAt: s.snitcherCheckedAt, message, hasToken: !!token(), tokenSavedAt: s.snitcherTokenSavedAt }
+  }
+  function saveToken(value: string | undefined) {
+    if (value && !safeStorage.isEncryptionAvailable()) throw new Error('Can’t store the token: encryption is not available')
+    deps.save(value ? { snitcherToken: safeStorage.encryptString(value).toString('base64'), snitcherTokenSavedAt: new Date().toISOString() } : { snitcherToken: undefined, snitcherTokenSavedAt: undefined })
+  }
   /** The login token for sealed sessions, decrypted; undefined when none is stored (or it can't be decrypted). */
   function token() {
     const enc = deps.settings().snitcherToken
@@ -165,15 +187,36 @@ export function setupSnitcher(deps: {
     else if (installed) deps.save({ snitcherDir: null })
   }
 
-  async function prepare(say: (text: string) => void): Promise<Sealed> {
+  /** Guide the user to a new token: run `claude setup-token` in the tab and keep the token it prints. */
+  async function newToken(term: Terminal) {
+    const expired = !!deps.settings().snitcherToken
+    const r = await ask({
+      type: 'question',
+      buttons: ['Get Token', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      message: expired ? 'The login token for sealed sessions has expired' : 'Sealed sessions need a login token',
+      detail:
+        'The container can’t use your Mac’s login (it’s in the Keychain), so it logs in with a long-lived token. Moderateset runs `claude setup-token` in this tab: log in in your browser, and Moderateset keeps the token, encrypted with the Keychain. It lasts a year.',
+    })
+    if (r !== 0) throw new Error('Sealed sessions need a login token. Start the session again to get one, or paste a token from `claude setup-token` in Settings › Snitcher.')
+    term.say('Running claude setup-token. Log in in your browser.\n\n')
+    const t = findToken(await term.run('exec claude setup-token', (out) => !!findToken(out)))
+    if (!t) throw new Error('`claude setup-token` gave no token. Start the session again, or paste a token in Settings › Snitcher.')
+    saveToken(t)
+    term.say('\r\nToken saved.\n')
+    return t
+  }
+
+  async function prepare(term: Terminal): Promise<Sealed> {
+    const { say } = term
     await queue // never start while install.sh replaces the scripts
     if (deps.settings().snitcherDir === undefined) await askDir()
     if (!existsSync(LAUNCHER)) throw new Error(`Snitcher is not installed${message ? ` (${message})` : ''}. Set it up in Settings › Snitcher.`)
     // The Mac's own login lives in the Keychain, out of the container's reach; copying it would log the Mac out
     // (refresh tokens work only once). A long-lived token logs the container in instead.
-    const oauthToken = token()
-    if (!oauthToken)
-      throw new Error('Sealed sessions need a Claude Code login token. Run `claude setup-token` in a shell (⌘T), then paste the token in Settings › Snitcher.')
+    const current = tokenExpired(deps.settings().snitcherTokenSavedAt, Date.now()) ? undefined : token()
+    const oauthToken = current ?? (await newToken(term))
     const bash = await sh(FIND_BASH)
     if (bash.code) throw new Error('Snitcher needs bash 4.4 or newer (macOS has 3.2). Install it with: brew install bash')
     say('Checking the podman machine…\n')
@@ -183,7 +226,7 @@ export function setupSnitcher(deps: {
   // ponytail: tabs that start together share one check; only the first tab shows its progress.
   let preparing: Promise<Sealed> | undefined
   /** Get everything ready for a sealed start; rejects with what to fix. */
-  const ready = (say: (text: string) => void) => (preparing ??= prepare(say).finally(() => (preparing = undefined)))
+  const ready = (term: Terminal) => (preparing ??= prepare(term).finally(() => (preparing = undefined)))
 
   ipcMain.handle('snitcher:status', status)
   ipcMain.handle('snitcher:chooseDir', chooseDir)
@@ -193,12 +236,12 @@ export function setupSnitcher(deps: {
       message = 'That doesn’t look like a token: paste the line `claude setup-token` printed'
       return status()
     }
-    if (value && !safeStorage.isEncryptionAvailable()) {
-      message = 'Can’t store the token: encryption is not available'
-      return status()
+    try {
+      saveToken(value || undefined)
+      message = undefined
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e)
     }
-    deps.save({ snitcherToken: value ? safeStorage.encryptString(value).toString('base64') : undefined })
-    message = undefined
     return status()
   })
   ipcMain.handle('snitcher:check', async () => {

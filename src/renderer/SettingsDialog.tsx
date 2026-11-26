@@ -132,7 +132,8 @@ function Snitcher({ sealedByDefault, onChange }: { sealedByDefault: boolean; onC
         {busy ? 'Working…' : [st?.message, st?.checkedAt && `Checked ${new Date(st.checkedAt).toLocaleString()}`].filter(Boolean).join(' · ') || 'The folder of snitcher’s git clone. Once a day Moderateset pulls it and runs install.sh.'}
       </div>
       <div className="hint">
-        The container can’t read your Mac’s login (it’s in the Keychain), so sealed sessions log in with a long-lived token: run <code>claude setup-token</code> in a shell. Stored encrypted with the Keychain.
+        The container can’t read your Mac’s login (it’s in the Keychain), so sealed sessions log in with a long-lived token from <code>claude setup-token</code>. Without a valid one, a sealed start gets one for you.
+        {st?.tokenSavedAt && ` Token saved ${new Date(st.tokenSavedAt).toLocaleDateString()}; it lasts a year.`}
       </div>
     </div>
   )

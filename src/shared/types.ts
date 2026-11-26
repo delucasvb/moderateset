@@ -98,6 +98,8 @@ export interface Settings {
   snitcherInstalled?: string
   /** Long-lived Claude Code token (`claude setup-token`) for sealed sessions, encrypted with the Keychain (base64). Set by main. */
   snitcherToken?: string
+  /** When the token was saved (ISO time): it lasts a year. Set by main. */
+  snitcherTokenSavedAt?: string
 }
 
 /** Snitcher's state, for the Settings dialog. */
@@ -108,6 +110,7 @@ export interface SnitcherStatus {
   message?: string
   /** A login token for sealed sessions is stored. */
   hasToken: boolean
+  tokenSavedAt?: string
 }
 
 /** A tab to reopen: its session, whether Claude Code ran in it, how many shells it had. */
