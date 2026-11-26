@@ -64,7 +64,7 @@ function buildMenu() {
         { label: 'Quick Starts', submenu: quickStartItems(true) },
         { type: 'separator' },
         { label: 'Copy Resume Command', accelerator: 'Cmd+Shift+C', click: send('copy') },
-        { label: 'Pin / Unpin', accelerator: 'Cmd+P', click: send('pin') },
+        { label: 'Pin / Unpin', click: send('pin') },
         { type: 'separator' },
         { label: 'Close Tab or Shell', accelerator: 'Cmd+W', click: send('closeTab') },
         { label: 'Move Tab to Other Side', accelerator: 'Cmd+D', click: send('moveToOtherSide') },
@@ -83,7 +83,9 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Search', accelerator: 'Cmd+F', click: send('search') },
-        { label: 'Command Palette…', accelerator: 'Cmd+Shift+P', click: send('palette') },
+        { label: 'Command Palette…', accelerator: 'Cmd+P', click: send('palette') },
+        // Same, as in VS Code; hidden, a menu item has one shortcut.
+        { label: 'Command Palette…', accelerator: 'Cmd+Shift+P', click: send('palette'), visible: false, acceleratorWorksWhenHidden: true },
         { label: 'Toggle Sessions', accelerator: 'Cmd+B', click: send('toggleSessions') },
         { label: 'Toggle Details', accelerator: 'Cmd+I', click: send('toggleDetails') },
         { type: 'separator' },
