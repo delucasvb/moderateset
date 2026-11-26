@@ -60,7 +60,9 @@ export function openPty(
   const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}${opening}`, shell: '' }[kind]
   const bin = snitcher ? `export PATH=${shellQuote(snitcher.bashDir)}:"$PATH"; exec ${shellQuote(snitcher.launcher)}` : 'exec claude'
   const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `${bin} ${claude}`]
-  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: { ...env(), ...(snitcher && { CLAUDE_CODE_OAUTH_TOKEN: snitcher.oauthToken }) } })
+  // Claude Code's fullscreen renderer: its prompt stays at the bottom while the conversation scrolls. Overrides the user's `tui` setting for this terminal only.
+  const fullscreen = kind === 'shell' ? {} : { CLAUDE_CODE_NO_FLICKER: '1' }
+  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: { ...env(), ...fullscreen, ...(snitcher && { CLAUDE_CODE_OAUTH_TOKEN: snitcher.oauthToken }) } })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
   if (snitcher) sealed.add(termId)
