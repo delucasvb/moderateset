@@ -7,3 +7,7 @@ test('quotes paths with spaces and single quotes', () => {
   const tricky = "/tmp/it's a $HOME `dir`"
   expect(execFileSync('/bin/sh', ['-c', `printf %s ${shellQuote(tricky)}`]).toString()).toBe(tricky)
 })
+
+test('a sealed session resumes through snitcher', () => {
+  expect(resumeCommand('/a', 'x', true)).toBe("cd '/a' && ~/.local/bin/snitcher-claude --resume x")
+})

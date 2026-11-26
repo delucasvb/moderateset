@@ -82,6 +82,8 @@ input, textarea, select { font: inherit; }
 .row-meta > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 7px; height: 7px; border-radius: 4px; flex-shrink: 0; }
 .running { color: var(--status-in-progress); font-weight: 500; flex-shrink: 0; }
+.sealed { display: inline-flex; flex-shrink: 0; color: var(--text-muted); }
+.tab-title .sealed { margin-right: 5px; vertical-align: -1px; }
 
 .icon-btn { width: 32px; height: 32px; flex-shrink: 0; border: none; background: transparent; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
 .icon-btn:hover:not(:disabled) { background: var(--bg-input); }

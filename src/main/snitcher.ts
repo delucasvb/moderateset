@@ -1,0 +1,177 @@
+// Snitcher (github.com/mlippens/snitcher) runs Claude Code sealed in a podman container. This module asks where its
+// git clone lives (or installs it), keeps it up to date (pull, then install.sh), and gets podman ready before a sealed start.
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { dialog, ipcMain, type BrowserWindow, type MessageBoxOptions } from 'electron'
+import type { Settings, SnitcherStatus } from '../shared/types'
+
+const REPO = 'https://github.com/mlippens/snitcher.git'
+/** install.sh always links the launcher here. */
+const LAUNCHER = join(homedir(), '.local', 'bin', 'snitcher-claude')
+const HOUR = 3600_000
+const DAY = 24 * HOUR
+
+export const isSnitcherRemote = (url: string) => /github\.com[:/]mlippens\/snitcher(\.git)?\/?$/.test(url.trim())
+/** A daily check is due: never checked, or more than a day ago. */
+export const isDue = (checkedAt: string | undefined, now: number) => !checkedAt || !(now - Date.parse(checkedAt) < DAY)
+
+/**
+ * Run a script in the user's login shell, so PATH has Homebrew's tools also when the app starts from Finder.
+ * Values go in as environment variables (e.g. "$DIR"), never into the script text.
+ */
+export function sh(script: string, env: Record<string, string> = {}, out?: (text: string) => void): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    const p = spawn(process.env.SHELL || '/bin/zsh', ['-l', '-c', script], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let text = ''
+    const on = (d: Buffer) => {
+      text += d.toString()
+      out?.(d.toString())
+    }
+    p.stdout.on('data', on)
+    p.stderr.on('data', on)
+    p.on('error', (e) => resolve({ code: 1, out: String(e) }))
+    p.on('close', (code) => resolve({ code: code ?? 1, out: text.trim() }))
+  })
+}
+
+const lastLine = (s: string) => s.split('\n').filter(Boolean).pop() ?? ''
+
+/** Prints the folder of a bash ≥ 4.4: snitcher needs one, macOS ships 3.2. */
+const FIND_BASH = `for b in "$(command -v bash)" /opt/homebrew/bin/bash /usr/local/bin/bash; do
+  [ -x "$b" ] && "$b" -c '[ "\${BASH_VERSINFO[0]}" -gt 4 ] || { [ "\${BASH_VERSINFO[0]}" -eq 4 ] && [ "\${BASH_VERSINFO[1]}" -ge 4 ]; }' 2>/dev/null && { dirname "$b"; exit 0; }
+done; exit 1`
+
+/** Creates and starts the default podman machine when needed. */
+const MACHINE = `command -v podman >/dev/null || { echo "podman not found. Install it with: brew install podman"; exit 1; }
+podman machine inspect >/dev/null 2>&1 || { echo "Creating the podman machine…"; podman machine init; } || exit 1
+[ "$(podman machine inspect --format '{{.State}}')" = running ] || { echo "Starting the podman machine…"; podman machine start; } || exit 1`
+
+/** Snitcher clone at `dir`: a git repo of mlippens/snitcher with install.sh. */
+async function isClone(dir: string) {
+  if (!existsSync(join(dir, 'install.sh'))) return false
+  const r = await sh('git -C "$DIR" remote get-url origin', { DIR: dir })
+  return r.code === 0 && isSnitcherRemote(r.out)
+}
+
+export function setupSnitcher(deps: {
+  settings: () => Settings
+  /** Store main's snitcher fields in settings.json. */
+  save: (patch: Partial<Settings>) => void
+  win: () => BrowserWindow | undefined
+  /** Whether a sealed session runs: install.sh replaces the scripts it runs. */
+  sealedRunning: () => boolean
+}) {
+  let message: string | undefined
+  const status = (): SnitcherStatus => ({ dir: deps.settings().snitcherDir, checkedAt: deps.settings().snitcherCheckedAt, message })
+  const ask = async (opts: MessageBoxOptions) => {
+    const w = deps.win()
+    return (w ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts)).response
+  }
+
+  // Updates and installs run one at a time.
+  let queue = Promise.resolve()
+  const enqueue = (f: () => Promise<void>) => (queue = queue.then(f).catch((e) => void (message = `Update failed: ${String(e)}`)))
+
+  /** Run install.sh when the clone has a commit it hasn't installed yet, unless a sealed session runs. */
+  async function installIfNeeded() {
+    const dir = deps.settings().snitcherDir
+    if (!dir) return
+    const head = await sh('git -C "$DIR" rev-parse HEAD', { DIR: dir })
+    if (head.code) return void (message = `Update failed: ${lastLine(head.out)}`)
+    if (head.out === deps.settings().snitcherInstalled && existsSync(LAUNCHER)) return void (message ??= 'Up to date')
+    // ponytail: waits for the next hourly tick once the last sealed session closes.
+    if (deps.sealedRunning()) return void (message = 'Update downloaded. It installs when no sealed session runs.')
+    const r = await sh('cd "$DIR" && ./install.sh', { DIR: dir })
+    if (r.code) return void (message = `Install failed: ${lastLine(r.out)}`)
+    deps.save({ snitcherInstalled: head.out })
+    message = `Installed ${head.out.slice(0, 7)}`
+  }
+
+  /** Pull new commits (when due, or forced), then install them. */
+  async function update(force: boolean) {
+    const dir = deps.settings().snitcherDir
+    if (!dir) return
+    if (force || isDue(deps.settings().snitcherCheckedAt, Date.now())) {
+      const r = await sh(`git -C "$DIR" fetch --quiet && { [ "$(git -C "$DIR" rev-list --count 'HEAD..@{u}')" = 0 ] || git -C "$DIR" pull --ff-only --quiet; }`, { DIR: dir })
+      deps.save({ snitcherCheckedAt: new Date().toISOString() })
+      if (r.code) return void (message = `Update failed: ${lastLine(r.out) || 'git failed'}`)
+      message = undefined
+    }
+    await installIfNeeded()
+  }
+
+  /** Ask for the clone's folder. A folder without a clone gets one (in its "snitcher" subfolder), then it is installed. */
+  async function chooseDir(): Promise<SnitcherStatus> {
+    const w = deps.win()
+    const opts = { title: 'Folder of snitcher’s git clone', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
+    const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+    if (r.canceled || !r.filePaths[0]) return status()
+    let dir = r.filePaths[0]
+    if (!(await isClone(dir))) {
+      const sub = join(dir, 'snitcher')
+      if (existsSync(sub) && !(await isClone(sub))) {
+        message = `${sub} exists but is not a snitcher clone`
+        return status()
+      }
+      if (!existsSync(sub)) {
+        const ok = await ask({ type: 'question', buttons: ['Clone', 'Cancel'], defaultId: 0, cancelId: 1, message: `Clone snitcher into ${sub}?`, detail: `There is no snitcher clone in ${dir}. Moderateset clones ${REPO} there.` })
+        if (ok !== 0) return status()
+        const c = await sh('git clone --quiet "$REPO" "$DIR"', { REPO, DIR: sub })
+        if (c.code) {
+          message = `Clone failed: ${lastLine(c.out)}`
+          return status()
+        }
+      }
+      dir = sub
+    }
+    deps.save({ snitcherDir: dir, snitcherInstalled: undefined }) // unknown which commit is installed: install once
+    message = undefined
+    await enqueue(installIfNeeded)
+    return status()
+  }
+
+  /** Asked once, at the first sealed start: where the clone is (or where to install snitcher). */
+  async function askDir() {
+    const installed = existsSync(LAUNCHER)
+    const r = await ask({
+      type: 'question',
+      buttons: ['Choose Folder…', installed ? 'Skip' : 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      message: installed ? 'Where is snitcher’s git clone?' : 'Install snitcher?',
+      detail: installed
+        ? 'Moderateset keeps snitcher up to date: once a day it pulls the clone and runs install.sh. Skip to update it yourself (you can set the folder later in Settings).'
+        : `Sealed sessions run Claude Code in a podman container with snitcher. Choose a folder for its git clone (${REPO}); install.sh then installs it in ~/.local.`,
+    })
+    if (r === 0) await chooseDir()
+    else if (installed) deps.save({ snitcherDir: null })
+  }
+
+  async function prepare(say: (text: string) => void): Promise<string> {
+    await queue // never start while install.sh replaces the scripts
+    if (deps.settings().snitcherDir === undefined) await askDir()
+    if (!existsSync(LAUNCHER)) throw new Error(`Snitcher is not installed${message ? ` (${message})` : ''}. Set it up in Settings › Snitcher.`)
+    const bash = await sh(FIND_BASH)
+    if (bash.code) throw new Error('Snitcher needs bash 4.4 or newer (macOS has 3.2). Install it with: brew install bash')
+    say('Checking the podman machine…\n')
+    if ((await sh(MACHINE, {}, say)).code) throw new Error('The podman machine is not ready (see above).')
+    return lastLine(bash.out)
+  }
+  // ponytail: tabs that start together share one check; only the first tab shows its progress.
+  let preparing: Promise<string> | undefined
+  /** Get everything ready for a sealed start. Resolves to the folder of a suitable bash; rejects with what to fix. */
+  const ready = (say: (text: string) => void) => (preparing ??= prepare(say).finally(() => (preparing = undefined)))
+
+  ipcMain.handle('snitcher:status', status)
+  ipcMain.handle('snitcher:chooseDir', chooseDir)
+  ipcMain.handle('snitcher:check', async () => {
+    await enqueue(() => update(true))
+    return status()
+  })
+  void enqueue(() => update(false)) // at launch
+  setInterval(() => void enqueue(() => update(false)), HOUR)
+
+  return { ready, launcher: LAUNCHER }
+}

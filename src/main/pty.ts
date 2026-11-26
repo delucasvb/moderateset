@@ -10,6 +10,10 @@ const ptys = new Map<string, IPty>()
 const sessionOf = new Map<string, string>()
 /** When each terminal last printed something. */
 const lastOutput = new Map<string, number>()
+/** Claude Code terminals that run sealed with snitcher. */
+const sealed = new Set<string>()
+/** Sealed terminals waiting for their checks (podman machine, install), with their latest size. Closing one cancels its start. */
+const waiting = new Map<string, { cols: number; rows: number }>()
 
 /** Matches a shell terminal id and captures its session id. */
 export const SHELL_TERM = /^(.+):shell:\d+$/
@@ -43,16 +47,20 @@ export function openPty(
   rows: number,
   on: PtyEvents,
   prompt?: string,
+  /** Run sealed: snitcher's launcher, with this folder (of a new enough bash) first on PATH. */
+  snitcher?: { launcher: string; bashDir: string },
 ): void {
   if (ptys.has(termId)) return
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
   const shell = process.env.SHELL || '/bin/zsh'
   const opening = prompt ? ` ${shellQuote(prompt)}` : ''
   const claude = { claude: `--resume ${sessionId}`, new: `--session-id ${sessionId}${opening}`, shell: '' }[kind]
-  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec claude ${claude}`]
+  const bin = snitcher ? `export PATH=${shellQuote(snitcher.bashDir)}:"$PATH"; exec ${shellQuote(snitcher.launcher)}` : 'exec claude'
+  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `${bin} ${claude}`]
   const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: env() })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
+  if (snitcher) sealed.add(termId)
   p.onData((d) => {
     lastOutput.set(termId, Date.now())
     on.data(termId, d)
@@ -61,14 +69,56 @@ export function openPty(
     if (ptys.get(termId) !== p) return // closed by us; a new one may already run
     ptys.delete(termId)
     sessionOf.delete(termId)
+    sealed.delete(termId)
     on.exit(termId, exitCode)
   })
 }
 
+/**
+ * Start a sealed Claude Code terminal once `ready` (the snitcher checks) resolves to a bash folder. Progress and
+ * a failure show in the terminal; after a failure it exits. Closing it before then cancels the start.
+ */
+export async function openSealedPty(
+  termId: string,
+  sessionId: string,
+  kind: 'claude' | 'new',
+  cwd: string,
+  cols: number,
+  rows: number,
+  on: PtyEvents,
+  prompt: string | undefined,
+  launcher: string,
+  ready: (say: (text: string) => void) => Promise<string>,
+): Promise<void> {
+  if (ptys.has(termId) || waiting.has(termId)) return
+  const size = { cols, rows }
+  waiting.set(termId, size)
+  sessionOf.set(termId, sessionId) // counts as running: no second resume meanwhile
+  const say = (text: string) => waiting.get(termId) === size && on.data(termId, text.replace(/\r?\n/g, '\r\n'))
+  try {
+    const bashDir = await ready(say)
+    if (waiting.get(termId) !== size) return
+    waiting.delete(termId)
+    openPty(termId, sessionId, kind, cwd, size.cols, size.rows, on, prompt, { launcher, bashDir })
+  } catch (e) {
+    say(`\n\x1b[31m${e instanceof Error ? e.message : String(e)}\x1b[0m\n`)
+    if (waiting.get(termId) !== size) return
+    waiting.delete(termId)
+    sessionOf.delete(termId)
+    on.exit(termId, 1)
+  }
+}
+
+/** Whether a sealed Claude Code session runs (or is about to start). */
+export const sealedRunning = () => sealed.size > 0 || waiting.size > 0
+
 export const writePty = (id: string, data: string) => ptys.get(id)?.write(data)
 
 export function resizePty(id: string, cols: number, rows: number) {
-  if (cols > 0 && rows > 0) ptys.get(id)?.resize(Math.floor(cols), Math.floor(rows))
+  if (!(cols > 0 && rows > 0)) return
+  ptys.get(id)?.resize(Math.floor(cols), Math.floor(rows))
+  const w = waiting.get(id)
+  if (w) Object.assign(w, { cols: Math.floor(cols), rows: Math.floor(rows) })
 }
 
 // Killed processes that haven't reported their exit yet.
@@ -76,10 +126,12 @@ const dying = new Set<Promise<void>>()
 
 /** End the process. It stops counting as running at once. */
 export function closePty(id: string) {
+  waiting.delete(id)
   const p = ptys.get(id)
   if (!p) return
   ptys.delete(id)
   sessionOf.delete(id)
+  sealed.delete(id)
   lastOutput.delete(id)
   const done = new Promise<void>((resolve) => p.onExit(() => resolve()))
   dying.add(done)

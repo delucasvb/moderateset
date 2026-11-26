@@ -4,7 +4,7 @@ import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
-import { CloseIcon, HandleIcon, PanelIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
+import { CloseIcon, HandleIcon, LockIcon, PanelIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 
 const DONE_HEIGHT = 'doneHeight'
@@ -219,6 +219,7 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
         </span>
         <span className="row-meta">
           <span className="dot" style={{ background: statusColor[s.status] }} />
+          {s.sealed && <span className="sealed" title="Sealed with snitcher"><LockIcon /></span>}
           <span onMouseEnter={tooltipIfTruncated}>{s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${s.isNew ? 'new' : ago(s.lastActiveAt)}`}</span>
           {running && <span className="running">· running</span>}
         </span>
