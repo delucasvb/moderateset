@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
@@ -11,7 +11,8 @@ import { closePty, followSession, isRunning, openPty, openSealedPty, resizePty, 
 import { setupSnitcher } from './snitcher'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
-import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
+import { cleanDecision, defaultBranch, ownComment, readReview, REVIEW_FILE, reviewPrompt, saveState } from './review'
+import { STATUSES, type HistoryInfo, type ReviewState, type ReviewView, type Session, type SessionAction, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
 
@@ -192,6 +193,7 @@ export async function setupIpc(
       { label: 'Open to the Side', enabled: canStart && !running, click: act('side') },
       { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
       { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint('Cmd+T') },
+      { label: 'Review', enabled: canResume && !s.reviewOf, click: act('review') },
       { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },
       { type: 'separator' },
       { type: 'header', label: 'Status' },
@@ -252,21 +254,112 @@ export async function setupIpc(
   // Opening prompts wait here until the session's terminal starts; sent once, never on a restart.
   const openingPrompts = new Map<string, string>()
 
-  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, sealed: unknown) => {
-    const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
-    if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
-    const prompt = typeof promptIn === 'string' ? promptIn.trim() : ''
+  /** A new session in an existing folder, started by its terminal (with the opening prompt, if any). */
+  function createSession(cwd: string, prompt: string, sealed: boolean, extra: Partial<MetaMap[string]> = {}): string {
     const n: NewSession = { id: randomUUID(), cwd: resolve(cwd), createdAt: new Date().toISOString() }
     if (prompt) {
       n.firstPrompt = prompt.replace(/\s+/g, ' ').slice(0, 500) // same shape as the history reader's
       openingPrompts.set(n.id, prompt)
     }
     fresh.set(n.id, n)
-    meta[n.id] = { ...meta[n.id], status: 'In Progress', ...(sealed === true && { sealed: true }) } // new work; existing sessions default to Parked
+    meta[n.id] = { ...meta[n.id], status: 'In Progress', ...(sealed && { sealed: true }), ...extra } // new work; existing sessions default to Parked
     scheduleSave()
     push()
     return n.id
+  }
+  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, sealed: unknown) => {
+    const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
+    if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
+    return createSession(cwd, typeof promptIn === 'string' ? promptIn.trim() : '', sealed === true)
   })
+
+  // Review Desk (SPEC.md → Review Desk). A review session's folder holds its review files; the renderer only names the session.
+  const reviewDir = (reviewId: unknown) => {
+    const h = startable(reviewId)
+    return h && meta[h.id]?.reviewOf ? h.cwd : undefined
+  }
+  ipcMain.handle('review:start', async (_e, sessionId: unknown) => {
+    const h = startable(sessionId)
+    if (!h || meta[h.id]?.reviewOf) return undefined // a review session is not reviewed itself
+    // One review per session at a time: the open one (not Done) wins.
+    const open = list().find((s) => s.reviewOf === h.id && s.status !== 'Done' && !s.historyMissing)
+    if (open) return open.id
+    const s = list().find((x) => x.id === h.id)
+    const cwd = shellFolder(h.cwd, h.lastCwd) // where its Claude Code works: the worktree root when it moved into one
+    const name = `Review: ${(s?.name || s?.aiTitle || s?.firstPrompt || 'session').slice(0, 60)}`
+    return createSession(cwd, reviewPrompt(await defaultBranch(cwd)), settings.sealedByDefault, { reviewOf: h.id, name })
+  })
+  // ponytail: one watcher per review folder, for the app's lifetime; a handful of reviews at most.
+  const reviewWatchers = new Map<string, FSWatcher>()
+  const watchReview = (reviewId: string, dir: string) => {
+    if (reviewWatchers.has(dir)) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    try {
+      reviewWatchers.set(
+        dir,
+        watch(dir, (_ev, name) => {
+          if (name !== REVIEW_FILE) return
+          clearTimeout(t)
+          t = setTimeout(() => send('review:changed', reviewId), 300) // the skill may write it in more than one go
+        }),
+      )
+    } catch (e) {
+      console.error('watching', dir, 'failed', e)
+    }
+  }
+  // Writes per folder run one after the other, so a fast click can't overtake a slower one.
+  const reviewWrites = new Map<string, Promise<unknown>>()
+  const changeReview = (reviewId: unknown, f: (v: ReviewView & { state: ReviewState }) => boolean): Promise<ReviewView | undefined> => {
+    const dir = reviewDir(reviewId)
+    if (!dir) return Promise.resolve(undefined)
+    const next = (reviewWrites.get(dir) ?? Promise.resolve()).then(async () => {
+      const v = await readReview(dir)
+      if (!v.review || !f(v)) return v
+      await saveState(dir, v.review, v.state)
+      return v
+    })
+    reviewWrites.set(dir, next.catch(() => undefined))
+    return next.catch((e) => {
+      console.error('saving the review state failed', e)
+      return undefined
+    })
+  }
+  const known = (v: ReviewView, id: unknown): id is string =>
+    typeof id === 'string' && [...(v.review?.comments ?? []), ...v.state.mine].some((c) => c.id === id)
+  ipcMain.handle('review:get', async (_e, reviewId: unknown) => {
+    const dir = reviewDir(reviewId)
+    if (!dir || typeof reviewId !== 'string') return undefined
+    watchReview(reviewId, dir)
+    return readReview(dir)
+  })
+  ipcMain.handle('review:decide', (_e, reviewId: unknown, commentId: unknown, decision: unknown) =>
+    changeReview(reviewId, (v) => {
+      if (!known(v, commentId)) return false
+      const d = decision === null ? undefined : cleanDecision(decision)
+      if (decision !== null && !d) return false
+      if (d) v.state.decisions[commentId] = d
+      else delete v.state.decisions[commentId]
+      return true
+    }),
+  )
+  ipcMain.handle('review:addComment', (_e, reviewId: unknown, file: unknown, lineNo: unknown, body: unknown) =>
+    changeReview(reviewId, (v) => {
+      if (typeof body !== 'string' || !body.trim()) return false
+      const path = typeof file === 'string' && file in v.review!.sources ? file : null
+      const c = ownComment(path, typeof lineNo === 'number' ? lineNo : null, body.trim())
+      v.state.mine.push(c)
+      v.state.decisions[c.id] = { status: 'confirmed' }
+      return true
+    }),
+  )
+  ipcMain.handle('review:removeComment', (_e, reviewId: unknown, commentId: unknown) =>
+    changeReview(reviewId, (v) => {
+      if (typeof commentId !== 'string' || !v.state.mine.some((c) => c.id === commentId)) return false
+      v.state.mine = v.state.mine.filter((c) => c.id !== commentId)
+      delete v.state.decisions[commentId]
+      return true
+    }),
+  )
   const num = (n: unknown) => (typeof n === 'number' && isFinite(n) ? n : 0)
 
   // Folder autocomplete for the new-session dialog: subfolders of the typed path that start with its last part.
@@ -342,7 +435,10 @@ export async function setupIpc(
     dropUnstarted: () => dropUnstarted([...fresh.keys()]),
     /** Write pending edits now. Call before quitting. */
     flush: () => Promise.all([flush(), savingSettings]),
-    stopWatching: () => stopWatching(),
+    stopWatching: () => {
+      stopWatching()
+      reviewWatchers.forEach((w) => w.close())
+    },
   }
 }
 

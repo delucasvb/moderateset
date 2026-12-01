@@ -113,6 +113,7 @@ export function cleanPatch(p: unknown): Partial<Meta> {
   if (STATUSES.includes(o.status as Meta['status'])) out.status = o.status as Meta['status']
   if (typeof o.pinned === 'boolean') out.pinned = o.pinned
   if (typeof o.sealed === 'boolean') out.sealed = o.sealed
+  if (typeof o.reviewOf === 'string') out.reviewOf = o.reviewOf
   if (typeof o.order === 'number' && isFinite(o.order)) out.order = o.order
   return out
 }

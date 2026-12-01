@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Command, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 import { QuickStartDialog } from './QuickStartDialog'
@@ -21,6 +21,19 @@ import { loadSize, saveSize } from './resize'
 const SPLIT_LEFT = 'splitLeft'
 
 const isShell = (termId: string) => termId.includes(':shell:')
+
+/** Call `then` once a just-started Claude Code is ready: it printed something, then nothing for 2 s. Gives up after a minute. */
+function whenStarted(termId: string, lastOutput: (id: string) => number, then: () => void) {
+  const started = Date.now()
+  const t = setInterval(() => {
+    const last = lastOutput(termId)
+    if (Date.now() - started > 60_000) clearInterval(t)
+    else if (last > started && Date.now() - last > 2000) {
+      clearInterval(t)
+      then()
+    }
+  }, 500)
+}
 
 /** Maps a session id to the newest id of its conversation (see Session.continuedFrom). */
 function newestIds(sessions: Session[]): (id: string) => string {
@@ -72,8 +85,6 @@ export function App() {
   const [toast, setToast] = useState<{ title: string; detail?: string }>()
   const [settings, setSettings] = useState<Settings>()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  // Prototype: the session whose Review Desk is open on the right side (it takes the place of the right group).
-  const [deskFor, setDeskFor] = useState<string>()
   const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const shellCounter = useRef(0)
@@ -290,8 +301,7 @@ export function App() {
     if (restored) api.saveOpenTabs(JSON.parse(openTabs) as OpenTab[], activeTab)
   }, [restored, openTabs, activeTab])
 
-  const desk = find(deskFor)
-  const split = groups.length === 2 || !!desk
+  const split = groups.length === 2
   // Grid columns: left group, divider, right group.
   const col = (g: number) => (g === 1 ? 3 : 1)
   const centreRef = useRef<HTMLElement>(null)
@@ -416,6 +426,44 @@ export function App() {
     const i = activeTab ? ts.indexOf(activeTab) : -1
     select(ts[(i + step + ts.length) % ts.length])
   }
+  // Review Desk (SPEC.md → Review Desk). When each terminal last printed something: tells when Claude Code is done.
+  const lastOut = useRef(new Map<string, number>())
+  useEffect(() => api.pty.onData((id) => void lastOut.current.set(id, Date.now())), [])
+  const lastOutputOf = useCallback((id: string) => lastOut.current.get(id) ?? 0, [])
+  /** Type into a terminal as if typed; `submit` presses Enter a moment later (at once, Claude Code takes it as part of a paste). */
+  const typeInto = useCallback((termId: string, text: string, submit: boolean) => {
+    api.pty.write(termId, text)
+    if (submit) setTimeout(() => api.pty.write(termId, '\r'), 200)
+  }, [])
+  /** Start a review session for a session, next to it; or show the one it has. */
+  const startReview = async (id: string) => {
+    const rid = await api.review.start(id)
+    if (!rid) return showToast('Cannot start a review', 'The session needs its folder and at least one prompt.')
+    setSessions(await api.listSessions())
+    if (isRunning(rid)) return select(rid)
+    const side = groupOf(groups, rid) < 0 // not open yet: next to the session it reviews
+    if (side) setDetailsOpen(false) // a split needs the room
+    if (find(rid)) return play(rid, side) // an earlier review session: resume it
+    // A new one isn't in this render's list yet, so open it as startSession does; its terminal starts it.
+    openTab(rid, side)
+    updateSpace(rid, (sp) => ({ ...sp, claude: true }))
+    select(rid)
+    focusTerm(rid)
+  }
+  /** Type the prompt into the reviewed session's Claude Code, resuming it first (next to the review) if needed. */
+  const handBack = (authorId: string, prompt: string): string | undefined => {
+    const s = find(authorId)
+    if (!s || cannotResume(s)) return undefined
+    const term = spaces[authorId]?.term ?? authorId
+    if (isRunning(authorId)) {
+      typeInto(term, prompt, true)
+      return term
+    }
+    play(authorId, true)
+    whenStarted(term, lastOutputOf, () => typeInto(term, prompt, true))
+    return term
+  }
+
   // Re-subscribed each render so handlers see current state.
   useEffect(() => api.onCommand((c) => commands[c]?.()))
   useEffect(() =>
@@ -433,6 +481,7 @@ export function App() {
       else if (action === 'shell') newShell(id)
       else if (action === 'moveTab') moveTab(id)
       else if (action === 'closeTab') void close(id)
+      else if (action === 'review') void startReview(id)
     }),
   )
   // Ctrl+Tab: next session tab, wrapping around. Capture phase, because a focused terminal would swallow it.
@@ -503,7 +552,7 @@ export function App() {
         // Clicking into a group focuses it. (Not on focus events: terminals focus themselves as they start.)
         onPointerDown={(e) => focusGroup(groupAt(e.target), false)}
       >
-        {groups.map((g, gi) => (desk && gi === 1) ? null : (
+        {groups.map((g, gi) => (
           <div key={`bar${gi}`} className="tabbar" data-group={gi} style={{ gridColumn: col(gi) }}>
             {!listOpen && gi === 0 && (
               <button type="button" className="icon-btn show-list" onClick={() => setListOpen(true)} aria-label="Show sessions" title="Show sessions (⌘B)">
@@ -552,7 +601,7 @@ export function App() {
                 column={col(gi)}
                 session={s}
                 space={sp}
-                visible={id === shown(gi) && !(desk && gi === 1)}
+                visible={id === shown(gi)}
                 font={settings.terminalFont}
                 fontSize={settings.terminalFontSize}
                 onPlay={() => play(id)}
@@ -561,6 +610,21 @@ export function App() {
                 onCloseShell={(t) => closeShell(id, t)}
                 find={findTerm}
                 onCloseFind={closeFind}
+                wrap={
+                  s.reviewOf
+                    ? (terminal) => (
+                        <ReviewDesk
+                          review={s}
+                          terminal={terminal}
+                          reviewTerm={sp.term}
+                          author={find(s.reviewOf)}
+                          type={typeInto}
+                          onHandBack={(prompt) => handBack(s.reviewOf!, prompt)}
+                          lastOutput={lastOutputOf}
+                        />
+                      )
+                    : undefined
+                }
                 onTogglePanel={() => {
                   const open = !sp.panelOpen
                   updateSpace(id, (x) => ({ ...x, panelOpen: open }))
@@ -569,20 +633,7 @@ export function App() {
               />
             )
           })}
-        {desk && (
-          <ReviewDesk
-            session={desk}
-            onClose={() => setDeskFor(undefined)}
-            onSend={(prompt) => {
-              // Types into the session on the left. Prototype mode only: its terminals are fake.
-              if (!import.meta.env.VITE_PROTO) return
-              if (!isRunning(desk.id)) play(desk.id)
-              const term = spaces[desk.id]?.term ?? desk.id
-              setTimeout(() => api.pty.write(term, prompt + '\r'), 300) // after a new tab shows its screen
-            }}
-          />
-        )}
-        {!activeTab && !(desk && focusedGroup === 1) && (
+        {!activeTab && (
           <div className="pane-empty" data-group={focusedGroup} style={{ gridColumn: col(focusedGroup) }}>
             <NotOpen session={selected} onPlay={() => selected && play(selected.id)} />
           </div>
@@ -596,12 +647,7 @@ export function App() {
           onChange={(p) => selected && patch(selected.id, p)}
           onPlay={() => selected && play(selected.id)}
           onCopy={() => selected && copy(selected.id)}
-          // Prototype mode only, so the real app never offers it.
-          onReview={!import.meta.env.VITE_PROTO ? undefined : () => {
-            if (!selected) return
-            setDeskFor(selected.id)
-            setDetailsOpen(false) // the Desk needs the room, as a split does
-          }}
+          onReview={selected && !selected.reviewOf ? () => void startReview(selected.id) : undefined}
           onHide={() => setDetailsOpen(false)}
         />
       )}

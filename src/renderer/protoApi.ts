@@ -1,7 +1,7 @@
-// Prototype mode (`npm run proto`): a fake API with dummy sessions and fake terminals.
+// Prototype mode (`npm run proto`): a fake API with dummy sessions, fake terminals and a dummy review.
 // It never reads Claude Code's history, never starts a process, and never writes a file.
 // Only the menu shortcuts still come from the real main process.
-import type { Api, Session, Settings } from '../shared/types'
+import type { Api, Review, ReviewComment, ReviewState, ReviewView, Session, Settings } from '../shared/types'
 
 const HOME = '/Users/demo'
 const now = Date.now()
@@ -30,22 +30,116 @@ let settings: Settings = {
   openTabs: [], sealedByDefault: true, snitcherDir: null,
 }
 
-// Fake terminals: Claude tabs show a canned Claude Code screen, shells a prompt. Typing echoes.
+// ---- Dummy review: one per review session, with fake rounds ----
+
+const CONFTEST = 'tests/container_install/conftest.py'
+const TEST = 'tests/container_install/test_install.py'
+const HEADS = ['4f6f28bd', 'a91c3e27', 'c07d5b19', 'e33f9a04', '5b2d7c48']
+
+function firstReview(): Review {
+  return {
+    sha: HEADS[0], round: 1, results: {},
+    sources: {
+      [CONFTEST]: 'import subprocess\nfrom pathlib import Path\n\nimport pytest\n\nIMAGES = ["triton", "agent", "gateway"]\n\n\n@pytest.fixture(scope="session")\ndef image_dir():\n    out = Path(subprocess.check_output(["mktemp", "-d"], text=True).strip())\n    for name in IMAGES:\n        subprocess.run(\n            f"dpkg-deb --fsys-tarfile {name}.deb | tar -x -C {out}",\n            shell=True,\n            check=True,\n        )\n    return out\n\n\ndef run(cmd):\n    return subprocess.run(cmd, shell=True, capture_output=True, text=True)\n',
+      [TEST]: 'from conftest import run\n\n\ndef test_service_starts(image_dir):\n    result = run("systemctl start indurion-agent")\n    assert result.returncode == 0\n\n\ndef test_gpu_visible(image_dir):\n    out = run("nvidia-smi --query-compute-apps=name --format=csv").stdout\n    assert "tritonserver" in out\n',
+    },
+    added: { [CONFTEST]: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22], [TEST]: [8, 9, 10, 11] },
+    highlighted: {},
+    comments: [
+      { id: 'c1', axes: ['correctness'], sev: 'Medium', title: 'Image archives extract into a possible tmpfs /tmp', file: CONFTEST, line: 11,
+        evidence: 'mktemp -d uses /tmp. The unpacked archives are about 6.5 GiB. Debian 13 can mount /tmp as a tmpfs of 50% of RAM.', fix: 'Use mktemp -d -p /var/tmp.',
+        body: 'The image archives extract into `/tmp` (about 6.5 GiB). On Debian 13, `/tmp` can be a tmpfs of half the RAM. Use `mktemp -d -p /var/tmp`.' },
+      { id: 'c2', axes: ['correctness', 'standards'], sev: 'Low', title: 'Shell pipe hides dpkg-deb failures', file: CONFTEST, line: 14,
+        evidence: 'Correctness: without pipefail, only the exit code of tar counts.\nStandards: shell=True with an f-string, where the repo uses argument lists.', fix: 'Run dpkg-deb and tar as two piped subprocess calls, without a shell.',
+        body: 'If `dpkg-deb` fails, `tar` can still exit with 0, so the fixture does not see the failure. Also, the repo uses argument lists, not `shell=True`. Run `dpkg-deb` and `tar` as two piped `subprocess` calls without a shell. This fixes both.' },
+      { id: 's1', axes: ['standards'], sev: 'Low', title: 'Duplicated nvidia-smi parse', file: TEST, line: 10,
+        evidence: 'Same call and parse as tests/lifecycle/test_services.py:163-171.', fix: 'Extract one helper into tests/lifecycle/utils.py.',
+        body: 'This `nvidia-smi` call and parse is also in `tests/lifecycle/test_services.py`. Move it to one helper in `tests/lifecycle/utils.py`.' },
+      { id: 's2', axes: ['standards'], sev: 'Nit', title: 'Mysterious name: run', file: CONFTEST, line: 22,
+        evidence: 'run() runs a shell command and captures output; the name does not say so.', fix: 'Rename to sh_capture().',
+        body: 'Rename `run` to `sh_capture`, so the name tells that it uses a shell and captures the output.' },
+      { id: 'p1', axes: ['spec'], sev: 'Medium', title: 'Page image references are never checked', file: null, line: null,
+        evidence: 'Test case TC-1001 asks to check the images on the install page. The tests replace them with local :ci tags.', fix: 'Check the page images with skopeo inspect when credentials exist.',
+        body: 'Test case TC-1001 asks to check the image references on the install page. The tests replace them with local `:ci` tags, so this check never runs. Add a check with `skopeo inspect` when credentials exist.' },
+    ],
+  }
+}
+/** Round 2 outcome per sent comment (others: fixed). Later rounds fix everything. */
+const OUTCOMES: Record<string, { kind: 'fixed' | 'notfixed' | 'answered'; note?: string; patch?: { line: number; text: string } }> = {
+  c1: { kind: 'fixed', patch: { line: 11, text: '    out = Path(subprocess.check_output(["mktemp", "-d", "-p", "/var/tmp"], text=True).strip())' } },
+  c2: { kind: 'answered', note: 'I kept the shell: the pipe is simpler that way. I added `set -o pipefail;` so a dpkg-deb failure now fails the fixture.',
+    patch: { line: 14, text: '            f"set -o pipefail; dpkg-deb --fsys-tarfile {name}.deb | tar -x -C {out}",' } },
+  s1: { kind: 'notfixed' },
+  p1: { kind: 'answered', note: 'Out of scope for this MR: CI has no registry credentials for that check. I created ABC-105 for it.' },
+}
+const NEW_IN_ROUND_2: ReviewComment = {
+  id: 'r2-1', axes: ['correctness'], sev: 'Low', title: '/var/tmp can be on a small root disk', round: 2, file: CONFTEST, line: 11,
+  evidence: 'The new -p /var/tmp puts 6.5 GiB on the root file system. The CI VMs have a 20 GiB root disk.', fix: 'Check the free space first, and skip with a clear message when it is too small.',
+  body: 'The archives now go to `/var/tmp`, which is on the root disk (20 GiB on the CI VMs). Check the free space before the extract, and skip the test with a clear message when there is not enough.',
+}
+
+const reviews = new Map<string, { review: Review; state: ReviewState }>()
+const reviewCbs = new Set<(id: string) => void>()
+const view = (id: string): ReviewView | undefined => {
+  const r = reviews.get(id)
+  return r && structuredClone({ review: r.review, state: r.state })
+}
+
+/** The reviewer's next round: sent comments get a result, dismissed ones go, new ones come. Like the review-mr skill. */
+function nextRound(id: string, full: boolean) {
+  const r = reviews.get(id)
+  if (!r) return
+  const { review, state } = r
+  if (full) return reviewCbs.forEach((cb) => cb(id)) // nothing new in the dummy branch
+  const round = review.round + 1
+  const sent = [...review.comments, ...state.mine].filter((c) => state.decisions[c.id]?.status === 'confirmed' && review.results[c.id]?.kind !== 'fixed')
+  const results = { ...review.results }
+  const lines = review.sources[CONFTEST].split('\n')
+  for (const c of sent) {
+    const o = review.round === 1 ? OUTCOMES[c.id] : undefined
+    results[c.id] = { kind: o?.kind ?? 'fixed', round, ...(o?.note && { note: o.note }) }
+    if (o?.patch) lines[o.patch.line - 1] = o.patch.text
+  }
+  const dismissed = new Set(Object.entries(state.decisions).filter(([, d]) => d.status === 'dismissed').map(([k]) => k))
+  const comments = [
+    ...review.comments.filter((c) => !dismissed.has(c.id)).map((c) => ({ ...c, body: state.decisions[c.id]?.body ?? c.body })),
+    ...state.mine.filter((c) => !dismissed.has(c.id)),
+    ...(review.round === 1 ? [NEW_IN_ROUND_2] : []),
+  ]
+  const sha = HEADS[Math.min(round - 1, HEADS.length - 1)]
+  reviews.set(id, { review: { ...review, sha, round, results, comments, sources: { ...review.sources, [CONFTEST]: lines.join('\n') } }, state: { sha, decisions: {}, mine: [] } })
+  reviewCbs.forEach((cb) => cb(id))
+}
+
+// ---- Fake terminals: Claude tabs show a canned Claude Code screen, shells a prompt. Typing echoes. ----
+
 type DataCb = (id: string, data: string) => void
 const dataCbs = new Set<DataCb>()
 const emit = (id: string, data: string) => dataCbs.forEach((cb) => cb(id, data))
 const isShell = (id: string) => id.includes(':shell:')
+const typed = new Map<string, string>()
 const PROMPT_CLAUDE = '\r\n\x1b[2m────────────────────────────────────────\x1b[0m\r\n> '
 const PROMPT_SHELL = '\r\n\x1b[32mdemo\x1b[0m ~/repos/acme % '
+const say = (text: string) => `\r\n\x1b[38;5;173m●\x1b[0m ${text}` + PROMPT_CLAUDE
 
 function banner(id: string): string {
   const s = sessions.find((x) => x.id === id)
-  return (
-    `\x1b[38;5;173m✻\x1b[0m Claude Code \x1b[2m(prototype, not a real session)\x1b[0m\r\n\r\n` +
-    `\x1b[2m> ${s?.firstPrompt || 'New session'}\x1b[0m\r\n\r\n` +
-    `\x1b[38;5;173m●\x1b[0m I made the changes and the tests pass. Next step: review the branch.\r\n` +
-    PROMPT_CLAUDE
-  )
+  const head = `\x1b[38;5;173m✻\x1b[0m Claude Code \x1b[2m(prototype, not a real session)\x1b[0m\r\n\r\n\x1b[2m> ${s?.firstPrompt || 'New session'}\x1b[0m\r\n`
+  if (s?.reviewOf) return head + say('Review done: 5 comments. One merges a Correctness and a Standards comment on the same line. Decide on them in the Review Desk above.')
+  return head + say('I made the changes and the tests pass. Next step: review the branch.')
+}
+
+function submitted(id: string, line: string) {
+  const s = sessions.find((x) => x.id === id)
+  if (s?.reviewOf && /\/review-mr --(round|full)/.test(line)) {
+    const full = line.includes('--full')
+    setTimeout(() => {
+      nextRound(id, full)
+      emit(id, say(full ? 'Full review done: no new comments.' : 'Round done. The Review Desk shows the results.'))
+    }, 2500)
+    return emit(id, say(full ? 'Reviewing the whole branch again…' : 'Reviewing the new commits…'))
+  }
+  emit(id, isShell(id) ? PROMPT_SHELL : say('\x1b[2m(prototype) Claude would answer here.\x1b[0m'))
 }
 
 export function protoApi(real: Api): Api {
@@ -94,6 +188,45 @@ export function protoApi(real: Api): Api {
     showTerminalMenu: () => {},
     showSessionMenu: () => {},
     showTabMenu: () => {},
+    review: {
+      start: async (sessionId) => {
+        const s = sessions.find((x) => x.id === sessionId)
+        if (!s || s.reviewOf) return undefined
+        const open = sessions.find((x) => x.reviewOf === sessionId && x.status !== 'Done')
+        if (open) return open.id
+        const id = `demo-review-${sessionId}`
+        sessions.unshift(fake(id, { cwd: s.cwd, reviewOf: sessionId, name: `Review: ${s.name || s.aiTitle}`, firstPrompt: '/review-mr origin/master --no-server', status: 'In Progress', order: -1, messageCount: 2 }))
+        reviews.set(id, { review: firstReview(), state: { sha: HEADS[0], decisions: {}, mine: [] } })
+        return id
+      },
+      get: async (id) => view(id) ?? { state: { sha: '', decisions: {}, mine: [] } },
+      decide: async (id, commentId, d) => {
+        const r = reviews.get(id)
+        if (!r) return undefined
+        if (d) r.state.decisions[commentId] = d
+        else delete r.state.decisions[commentId]
+        return view(id)
+      },
+      addComment: async (id, file, line, body) => {
+        const r = reviews.get(id)
+        if (!r) return undefined
+        const c: ReviewComment = { id: `you-${Date.now().toString(36)}`, axes: ['you'], title: body.split('\n')[0].slice(0, 80), file, line: file ? line : null, body }
+        r.state.mine.push(c)
+        r.state.decisions[c.id] = { status: 'confirmed' }
+        return view(id)
+      },
+      removeComment: async (id, commentId) => {
+        const r = reviews.get(id)
+        if (!r) return undefined
+        r.state.mine = r.state.mine.filter((c) => c.id !== commentId)
+        delete r.state.decisions[commentId]
+        return view(id)
+      },
+      onChanged: (cb) => {
+        reviewCbs.add(cb)
+        return () => void reviewCbs.delete(cb)
+      },
+    },
     pty: {
       open: async (id) => {
         setTimeout(() => emit(id, isShell(id) ? 'Prototype shell: nothing runs.' + PROMPT_SHELL : banner(id)), 50)
@@ -101,9 +234,17 @@ export function protoApi(real: Api): Api {
       },
       write: (id, data) => {
         for (const ch of data) {
-          if (ch === '\r') emit(id, isShell(id) ? PROMPT_SHELL : '\r\n\x1b[38;5;173m●\x1b[0m \x1b[2m(prototype) Claude would answer here.\x1b[0m' + PROMPT_CLAUDE)
-          else if (ch === '\x7f') emit(id, '\b \b')
-          else if (ch >= ' ') emit(id, ch)
+          if (ch === '\r') {
+            const line = typed.get(id) ?? ''
+            typed.set(id, '')
+            submitted(id, line)
+          } else if (ch === '\x7f') {
+            typed.set(id, (typed.get(id) ?? '').slice(0, -1))
+            emit(id, '\b \b')
+          } else if (ch >= ' ') {
+            typed.set(id, (typed.get(id) ?? '') + ch)
+            emit(id, ch)
+          }
         }
       },
       resize: () => {},

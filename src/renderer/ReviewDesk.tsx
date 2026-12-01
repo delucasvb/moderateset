@@ -1,208 +1,121 @@
-// ponytail: clickable prototype only. Dummy review data and rounds on timers; no server, no files, no real Claude Code.
-import { useEffect, useRef, useState } from 'react'
-import type { Session } from '../shared/types'
-import { title } from './format'
-import { CloseIcon } from './icons'
+// Review Desk: the tab of a review session. The review on top, the review session's Claude Code terminal below.
+// See SPEC.md → Review Desk.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { ReviewAxis, ReviewComment, ReviewDecision, ReviewView, Session, Severity } from '../shared/types'
+import { api, title } from './format'
+import { focusTerm } from './Terminal'
 
-type Sev = 'High' | 'Medium' | 'Low' | 'Nit'
-/** Who raised a comment: one of the reviewers, or you. */
-type Axis = 'correctness' | 'standards' | 'spec' | 'you'
 type State = 'pending' | 'confirmed' | 'edited' | 'dismissed' | 'fixed'
-/** review: you decide; waiting: the session on the left fixes; reviewing: the reviewer checks the new commits. */
+/** review: you decide; waiting: the author fixes; reviewing: the reviewer runs a round or a full review. */
 type Phase = 'review' | 'waiting' | 'reviewing'
 
-interface Comment {
-  id: string
-  /** The reviewers that raised it. More than one: their duplicate comments were merged into this one. */
-  axes: Axis[]
-  /** Unset for your own comments. */
-  sev?: Sev
-  title: string
-  file: string | null
-  line: number | null
-  evidence: string
-  fix: string
-  body: string
-  /** The round that raised it, when after round 1. */
-  round?: number
+const AXIS_LABEL: Record<ReviewAxis, string> = { correctness: 'Correctness', standards: 'Standards', spec: 'Spec', you: 'You' }
+const SYM: Record<Severity, string> = { High: '!', Medium: '▲', Low: '•', Nit: '·' }
+const SEV_RANK: Record<Severity, number> = { High: 0, Medium: 1, Low: 2, Nit: 3 }
+/** The author counts as done when its Claude Code printed nothing this long (its spinner redraws while it works). */
+const QUIET_MS = 5000
+
+const ROUND_PROMPT = '/review-mr --round --no-server'
+const FULL_PROMPT = '/review-mr --full --no-server'
+const handBackPrompt = (dir: string) =>
+  `Fix the review comments in COMMENTS.md, in ${dir}. For each comment you do not fix, add a "## <comment id>" section with the reason to REPLIES.md in that folder (replace the file if it exists). Do not commit COMMENTS.md, REPLIES.md, REVIEW.md, review.json or review-state.json.`
+
+/**
+ * Pygments HTML of one line → HTML with only text and `<span class>`. review.json is written by an agent:
+ * nothing else from it may reach the page, which can type into terminals.
+ */
+function safeLine(html: string): string {
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const walk = (n: Node): string => {
+    if (n.nodeType === Node.TEXT_NODE) return esc(n.textContent ?? '')
+    if (!(n instanceof HTMLElement)) return ''
+    const inner = [...n.childNodes].map(walk).join('')
+    const cls = n.tagName === 'SPAN' ? (n.getAttribute('class') ?? '') : ''
+    return /^[a-z0-9 ]+$/.test(cls) ? `<span class="${cls}">${inner}</span>` : inner
+  }
+  return [...new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body.childNodes].map(walk).join('')
 }
-
-/** What the reviewer found when it checked a sent comment in the next round. */
-interface Result {
-  kind: 'fixed' | 'notfixed' | 'answered'
-  round: number
-  /** The implementation session's answer, when it did not fix it. */
-  note?: string
-}
-
-const AXIS_LABEL: Record<Axis, string> = { correctness: 'Correctness', standards: 'Standards', spec: 'Spec', you: 'You' }
-const SYM: Record<Sev, string> = { High: '!', Medium: '▲', Low: '•', Nit: '·' }
-const SEV_RANK: Record<Sev, number> = { High: 0, Medium: 1, Low: 2, Nit: 3 }
-const HEADS = ['4f6f28b', 'a91c3e2', 'c07d5b1', 'e33f9a0', '5b2d7c4']
-const CONFTEST = 'tests/container_install/conftest.py'
-
-const SOURCES: Record<string, string> = {
-  [CONFTEST]: `import subprocess
-from pathlib import Path
-
-import pytest
-
-IMAGES = ["triton", "agent", "gateway"]
-
-
-@pytest.fixture(scope="session")
-def image_dir():
-    out = Path(subprocess.check_output(["mktemp", "-d"], text=True).strip())
-    for name in IMAGES:
-        subprocess.run(
-            f"dpkg-deb --fsys-tarfile {name}.deb | tar -x -C {out}",
-            shell=True,
-            check=True,
-        )
-    return out
-
-
-def run(cmd):
-    return subprocess.run(cmd, shell=True, capture_output=True, text=True)
-`,
-  'tests/container_install/test_install.py': `from conftest import run
-
-
-def test_service_starts(image_dir):
-    result = run("systemctl start indurion-agent")
-    assert result.returncode == 0
-
-
-def test_gpu_visible(image_dir):
-    out = run("nvidia-smi --query-compute-apps=name --format=csv").stdout
-    assert "tritonserver" in out
-`,
-}
-
-/** Lines this MR adds, per file (in the real app: from git diff -U0). The other lines were there before. */
-const ADDED: Record<string, Set<number>> = {
-  [CONFTEST]: new Set([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22]),
-  'tests/container_install/test_install.py': new Set([8, 9, 10, 11]),
-}
-
-const COMMENTS: Comment[] = [
-  {
-    id: 'c1', axes: ['correctness'], sev: 'Medium', title: 'Image archives extract into a possible tmpfs /tmp',
-    file: CONFTEST, line: 11,
-    evidence: 'mktemp -d uses /tmp. The unpacked archives are about 6.5 GiB. Debian 13 can mount /tmp as a tmpfs of 50% of RAM.',
-    fix: 'Use mktemp -d -p /var/tmp.',
-    body: 'The image archives extract into `/tmp` (about 6.5 GiB). On Debian 13, `/tmp` can be a tmpfs of half the RAM. Use `mktemp -d -p /var/tmp`.',
-  },
-  {
-    id: 'c2', axes: ['correctness', 'standards'], sev: 'Low', title: 'Shell pipe hides dpkg-deb failures',
-    file: CONFTEST, line: 14,
-    evidence: 'Correctness: without pipefail, only the exit code of tar counts. Standards: shell=True with an f-string, where the repo uses argument lists.',
-    fix: 'Run dpkg-deb and tar as two piped subprocess calls, without a shell.',
-    body: 'If `dpkg-deb` fails, `tar` can still exit with 0, so the fixture does not see the failure. Also, the repo uses argument lists, not `shell=True`. Run `dpkg-deb` and `tar` as two piped `subprocess` calls without a shell. This fixes both.',
-  },
-  {
-    id: 's1', axes: ['standards'], sev: 'Low', title: 'Duplicated nvidia-smi parse',
-    file: 'tests/container_install/test_install.py', line: 10,
-    evidence: 'Same call and parse as tests/lifecycle/test_services.py:163-171.',
-    fix: 'Extract one helper into tests/lifecycle/utils.py.',
-    body: 'This `nvidia-smi` call and parse is also in `tests/lifecycle/test_services.py`. Move it to one helper in `tests/lifecycle/utils.py`.',
-  },
-  {
-    id: 's2', axes: ['standards'], sev: 'Nit', title: 'Mysterious name: run',
-    file: CONFTEST, line: 22,
-    evidence: 'run() runs a shell command and captures output; the name does not say so.',
-    fix: 'Rename to sh_capture().',
-    body: 'Rename `run` to `sh_capture`, so the name tells that it uses a shell and captures the output.',
-  },
-  {
-    id: 'p1', axes: ['spec'], sev: 'Medium', title: 'Page image references are never checked',
-    file: null, line: null,
-    evidence: 'Test case TC-1001 asks to check the images on the install page. The tests replace them with local :ci tags.',
-    fix: 'Check the page images with skopeo inspect when credentials exist.',
-    body: 'Test case TC-1001 asks to check the image references on the install page. The tests replace them with local `:ci` tags, so this check never runs. Add a check with `skopeo inspect` when credentials exist.',
-  },
-]
-
-/** Round 2 outcome per sent comment (any other sent comment: fixed). Later rounds fix everything. */
-const OUTCOMES: Record<string, { kind: Result['kind']; note?: string; patch?: { line: number; text: string } }> = {
-  c1: { kind: 'fixed', patch: { line: 11, text: '    out = Path(subprocess.check_output(["mktemp", "-d", "-p", "/var/tmp"], text=True).strip())' } },
-  c2: {
-    kind: 'answered',
-    note: 'I kept the shell: the pipe is simpler that way. I added `set -o pipefail;` so a dpkg-deb failure now fails the fixture.',
-    patch: { line: 14, text: '            f"set -o pipefail; dpkg-deb --fsys-tarfile {name}.deb | tar -x -C {out}",' },
-  },
-  s1: { kind: 'notfixed' },
-  p1: { kind: 'answered', note: 'Out of scope for this MR: CI has no registry credentials for that check. I created ABC-105 for it.' },
-}
-
-/** A comment the reviewer raises on the new commits in round 2. */
-const NEW_IN_ROUND_2: Comment = {
-  id: 'r2-1', axes: ['correctness'], sev: 'Low', title: '/var/tmp can be on a small root disk', round: 2,
-  file: CONFTEST, line: 11,
-  evidence: 'The new -p /var/tmp puts 6.5 GiB on the root file system. The CI VMs have a 20 GiB root disk.',
-  fix: 'Check the free space first, and skip with a clear message when it is too small.',
-  body: 'The archives now go to `/var/tmp`, which is on the root disk (20 GiB on the CI VMs). Check the free space before the extract, and skip the test with a clear message when there is not enough.',
-}
-
-interface Decision {
-  status: 'confirmed' | 'dismissed'
-  body?: string
-}
-interface ChatLine {
-  who: 'you' | 'claude'
-  text: string
+const toLines = (t: string) => {
+  const a = t.split('\n')
+  if (a.length > 1 && a.at(-1) === '') a.pop()
+  return a
 }
 
 interface Props {
-  /** The implementation session this review is for. */
-  session: Session
-  onClose: () => void
-  /** Type the prompt into the implementation session. */
-  onSend: (prompt: string) => void
+  /** The review session: its folder holds the review files. */
+  review: Session
+  /** Its Claude Code terminal, shown below the Desk (or alone, before the first review is written). */
+  terminal: ReactNode
+  reviewTerm: string
+  /** The session it reviews, when known. */
+  author?: Session
+  /** Type text into a terminal; `submit` also presses Enter. */
+  type: (termId: string, text: string, submit: boolean) => void
+  /** Type the prompt into the author's Claude Code (resumed first if needed). Returns its terminal id. */
+  onHandBack: (prompt: string) => string | undefined
+  /** When a terminal last printed something (ms), 0 if never. */
+  lastOutput: (termId: string) => number
 }
 
-/** Review Desk next to the implementation session: comments on top, the review session's Claude Code below. */
-export function ReviewDesk({ session, onClose, onSend }: Props) {
-  const [decisions, setDecisions] = useState<Record<string, Decision>>({})
-  // The current comment, by id, so it stays put when the list changes.
+export function ReviewDesk({ review: session, terminal, reviewTerm, author, type, onHandBack, lastOutput }: Props) {
+  const [view, setView] = useState<ReviewView>()
+  // Bumped on every change of review.json: ends a running round.
+  const [version, setVersion] = useState(0)
   const [curId, setCurId] = useState<string>()
-  // After Confirm, Save and confirm or Dismiss, go to the next comment.
   const [autoNext, setAutoNext] = useState(true)
   const [editing, setEditing] = useState<Record<string, string>>({})
-  // Your own comments, and the one you are writing (on a line, or general when file is null).
-  const [mine, setMine] = useState<Comment[]>([])
   const [adding, setAdding] = useState<{ file: string | null; line: number | null; text: string }>()
-  // Rounds: each Send lets the session on the left fix, then the reviewer checks the new commits.
-  const [round, setRound] = useState(1)
   const [phase, setPhase] = useState<Phase>('review')
-  // The reviewer checks the whole MR again (not only the new commits), e.g. before merging.
   const [full, setFull] = useState(false)
-  const [results, setResults] = useState<Record<string, Result>>({})
-  const [extra, setExtra] = useState<Comment[]>([])
-  // Comments you dismissed in an earlier round: the reviewer does not raise them again.
-  const [gone, setGone] = useState<Set<string>>(new Set())
-  const [src, setSrc] = useState(SOURCES)
-  const [chatOpen, setChatOpen] = useState(true)
-  const [chat, setChat] = useState<ChatLine[]>([
-    { who: 'claude', text: 'Review done: 5 comments. One of them merges a Correctness and a Standards comment on the same line. The Review Desk is open on the right.' },
-  ])
-  const [input, setInput] = useState('')
-  const inputRef = useRef<HTMLTextAreaElement>(null)
-  const chatEnd = useRef<HTMLDivElement>(null)
+  const [error, setError] = useState<string>()
   const curRef = useRef<HTMLDivElement>(null)
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
-  useEffect(() => () => timers.current.forEach(clearTimeout), [])
-  const later = (ms: number, f: () => void) => void timers.current.push(setTimeout(f, ms))
+  // The review.json version when a round started: a newer one ends it.
+  const [since, setSince] = useState(0)
+  const startedAt = useRef({ time: 0, authorTerm: '' })
 
+  // A half-written review.json reads as no review: keep the last good one meanwhile.
+  const load = useCallback(
+    () => api.review.get(session.id).then((v) => v && setView((prev) => (v.review || !prev?.review ? v : prev))),
+    [session.id],
+  )
+  useEffect(() => {
+    void load()
+    return api.review.onChanged((id) => {
+      if (id !== session.id) return
+      setVersion((n) => n + 1)
+      void load()
+    })
+  }, [session.id, load])
+
+  // A round ends when the reviewer writes review.json again.
+  if (phase === 'reviewing' && version > since) setPhase('review')
+  // Waiting: once the author is quiet after the hand-back, the next round starts.
+  useEffect(() => {
+    if (phase !== 'waiting') return
+    const t = setInterval(() => {
+      const { time, authorTerm } = startedAt.current
+      const last = lastOutput(authorTerm)
+      if (last <= time || Date.now() - last < QUIET_MS) return
+      setSince(version)
+      type(reviewTerm, ROUND_PROMPT, true)
+      setFull(false)
+      setPhase('reviewing')
+    }, 1000)
+    return () => clearInterval(t)
+  }, [phase, version, lastOutput, type, reviewTerm])
+
+  const r = view?.review
+  const st = view?.state
   const stateOf = (id: string): State => {
-    if (results[id]?.kind === 'fixed') return 'fixed'
-    const d = decisions[id]
+    if (r?.results[id]?.kind === 'fixed') return 'fixed'
+    const d = st?.decisions[id]
     if (!d) return 'pending'
     if (d.status === 'dismissed') return 'dismissed'
     return d.body ? 'edited' : 'confirmed'
   }
-  const all = [...COMMENTS, ...extra, ...mine].filter((c) => !gone.has(c.id))
-  // One list for all reviewers: open ones first (worst first, then by file and line), fixed ones last.
+  const own = (id: string) => !!st?.mine.some((c) => c.id === id)
+  const all = useMemo(() => [...(r?.comments ?? []), ...(st?.mine ?? [])], [r, st])
+  // Open ones first (worst first, then by file and line), fixed ones last.
   const list = [...all].sort(
     (a, b) =>
       Number(stateOf(a.id) === 'fixed') - Number(stateOf(b.id) === 'fixed') ||
@@ -214,103 +127,63 @@ export function ReviewDesk({ session, onClose, onSend }: Props) {
   const current = list[at]
   const toSend = all.filter((c) => ['confirmed', 'edited'].includes(stateOf(c.id)))
   const busy = phase !== 'review'
-  // Bring the current comment into view when it changes (not on every render: typing in the chat re-renders).
   useEffect(() => curRef.current?.scrollIntoView({ block: 'center' }), [current?.id])
 
-  const say = (who: ChatLine['who'], text: string) => {
-    setChat((c) => [...c, { who, text }])
-    requestAnimationFrame(() => chatEnd.current?.scrollIntoView({ block: 'end' }))
-  }
-  const own = (id: string) => mine.some((c) => c.id === id)
-  const decide = (id: string, d: Decision | null) => {
+  const apply = (p: Promise<ReviewView | undefined>) =>
+    p.then((v) => {
+      if (!v) return setError('Could not save. Is the review folder still there?')
+      setError(undefined)
+      setView(v)
+    })
+  const decide = (id: string, d: ReviewDecision | null) => {
     const i = list.findIndex((c) => c.id === id)
-    if (d && autoNext && !own(id) && i >= 0 && list[i + 1]) setCurId(list[i + 1].id)
-    setDecisions((all) => {
-      const next = { ...all }
-      if (d) next[id] = d
-      else delete next[id]
-      return next
-    })
+    if (d && autoNext && !own(id) && list[i + 1]) setCurId(list[i + 1].id)
     setEditing((e) => {
-      const next = { ...e }
-      delete next[id]
-      return next
-    })
-  }
-
-  /** Send the confirmed comments to the session on the left. When it is done, the reviewer checks the new commits. */
-  const send = () => {
-    const sent = toSend.map((c) => c.id)
-    const dismissed = all.filter((c) => stateOf(c.id) === 'dismissed').map((c) => c.id)
-    const r = round
-    onSend(`Address the ${sent.length} review comments in COMMENTS.md. Fix each one, or tell me why not.`)
-    setPhase('waiting')
-    // Prototype: in the app, a Claude Code hook tells when the session on the left finished its turn.
-    later(4000, () => {
-      setPhase('reviewing')
-      say('you', `Round ${r + 1}: review only the changes since ${HEADS[r - 1]}, and check that each comment you sent is fixed.`)
-      later(2500, () => finishRound(sent, dismissed, r))
-    })
-  }
-  const finishRound = (sent: string[], dismissed: string[], r: number) => {
-    const res: Record<string, Result> = {}
-    for (const id of sent) {
-      const o = r === 1 ? OUTCOMES[id] : undefined
-      res[id] = { kind: o?.kind ?? 'fixed', round: r + 1, note: o?.note }
-    }
-    const patches = r === 1 ? sent.flatMap((id) => (OUTCOMES[id]?.patch ? [OUTCOMES[id].patch] : [])) : []
-    if (patches.length)
-      setSrc((s) => {
-        const lines = s[CONFTEST].split('\n')
-        for (const p of patches) lines[p.line - 1] = p.text
-        return { ...s, [CONFTEST]: lines.join('\n') }
-      })
-    setResults((x) => ({ ...x, ...res }))
-    // Not fixed or answered: back to pending, for a new decision. Fixed ones keep theirs.
-    setDecisions((d) => {
-      const n = { ...d }
-      for (const id of sent) if (res[id].kind !== 'fixed') delete n[id]
+      const n = { ...e }
+      delete n[id]
       return n
     })
-    setGone((g) => new Set([...g, ...dismissed]))
-    const fresh = r === 1 ? [NEW_IN_ROUND_2] : []
-    setExtra((e) => [...e, ...fresh])
-    setRound(r + 1)
-    setPhase('review')
-    const n = (k: Result['kind']) => sent.filter((id) => res[id].kind === k).length
-    say('claude', `Round ${r + 1} done: ${n('fixed')} fixed, ${n('notfixed')} not fixed, ${n('answered')} answered, ${fresh.length} new. Dismissed comments are not raised again.`)
-    const open = fresh[0]?.id ?? sent.find((id) => res[id].kind !== 'fixed')
-    if (open) setCurId(open)
+    void apply(api.review.decide(session.id, id, d))
   }
-
-  /** Review the whole MR again against the base branch, in the same review session: dismissed comments stay gone. */
-  const fullReview = () => {
-    const dismissed = all.filter((c) => stateOf(c.id) === 'dismissed').map((c) => c.id)
-    setFull(true)
-    setPhase('reviewing')
-    say('you', 'Full review: review the whole MR against master again. Do not raise the comments I dismissed.')
-    later(3500, () => {
-      setGone((g) => new Set([...g, ...dismissed]))
-      setFull(false)
-      setPhase('review')
-      say('claude', 'Full review done: no new comments. Nothing blocks the merge.')
-    })
-  }
-
-  /** Your comment counts as confirmed: it goes to the session on the left with the others. */
   const addMine = () => {
     const text = adding?.text.trim()
     if (!adding || !text) return
-    const id = `you-${Date.now()}`
-    setMine((m) => [...m, { id, axes: ['you'], title: text.split('\n')[0].slice(0, 70), file: adding.file, line: adding.line, evidence: '', fix: '', body: text }])
-    setDecisions((d) => ({ ...d, [id]: { status: 'confirmed' } }))
-    setAdding(undefined)
-    setCurId(id)
+    const before = new Set(st?.mine.map((c) => c.id))
+    void api.review.addComment(session.id, adding.file, adding.line, text).then((v) => {
+      if (!v) return setError('Could not save. Is the review folder still there?')
+      setError(undefined)
+      setView(v)
+      setAdding(undefined)
+      setCurId(v.state.mine.find((c) => !before.has(c.id))?.id)
+    })
   }
-  const removeMine = (id: string) => {
-    setMine((m) => m.filter((c) => c.id !== id))
-    decide(id, null)
+  const handBack = () => {
+    const authorTerm = onHandBack(handBackPrompt(session.cwd ?? 'the review folder'))
+    if (!authorTerm) return setError('The reviewed session is not available.')
+    startedAt.current = { time: Date.now(), authorTerm }
+    setPhase('waiting')
   }
+  const fullReview = () => {
+    setSince(version)
+    type(reviewTerm, FULL_PROMPT, true)
+    setFull(true)
+    setPhase('reviewing')
+  }
+  const askClaude = (c: ReviewComment) => {
+    type(reviewTerm, `About ${c.id} (${c.file ? `${c.file}:${c.line}` : 'general'}): `, false)
+    focusTerm(reviewTerm)
+  }
+
+  // Highlighted lines per file, cleaned once per review; only files whose lines line up with the plain text.
+  const highlighted = useMemo(() => {
+    const out: Record<string, string[]> = {}
+    for (const [file, html] of Object.entries(r?.highlighted ?? {})) {
+      const h = toLines(html)
+      if (h.length === toLines(r?.sources[file] ?? '').length) out[file] = h.map(safeLine)
+    }
+    return out
+  }, [r])
+
   const editor = () =>
     adding && (
       <div className="desk-card current">
@@ -335,43 +208,13 @@ export function ReviewDesk({ session, onClose, onSend }: Props) {
         </div>
       </div>
     )
-  const askClaude = (c: Comment) => {
-    setChatOpen(true)
-    setInput(`About ${c.id} (${c.file ? `${c.file.split('/').pop()}:${c.line}` : 'general'}): `)
-    requestAnimationFrame(() => {
-      const el = inputRef.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(el.value.length, el.value.length)
-    })
-  }
-  const sendChat = () => {
-    const text = input.trim()
-    if (!text) return
-    say('you', text)
-    setInput('')
-    later(500, () => say('claude', 'Prototype: here the review session answers in its own terminal. It can re-check the code, rewrite or drop a comment, and the Desk reloads.'))
-  }
 
-  const resultLine = (r: Result) =>
-    r.kind === 'fixed' ? (
-      <div className="desk-result fixed">✓ Fixed in round {r.round}</div>
-    ) : r.kind === 'notfixed' ? (
-      <div className="desk-result notfixed">✕ Not fixed in round {r.round}. Confirm to send it again, or dismiss it.</div>
-    ) : (
-      <div className="desk-result answered">
-        <div>↩ {title(session)} answered in round {r.round}:</div>
-        <div className="desk-answer">{r.note}</div>
-        <div>Dismiss to accept the answer, or confirm to send the comment again.</div>
-      </div>
-    )
-
-  const card = (c: Comment, isCur: boolean) => {
-    const st = stateOf(c.id)
-    const text = decisions[c.id]?.body ?? c.body
-    const result = results[c.id]
+  const card = (c: ReviewComment, isCur: boolean) => {
+    const s = stateOf(c.id)
+    const text = st?.decisions[c.id]?.body ?? c.body
+    const result = r?.results[c.id]
     return (
-      <div key={c.id} className={'desk-card' + (isCur ? ' current' : '') + (st === 'dismissed' || st === 'fixed' ? ' dismissed' : '')}>
+      <div key={c.id} className={'desk-card' + (isCur ? ' current' : '') + (s === 'dismissed' || s === 'fixed' ? ' dismissed' : '')}>
         <div className="desk-card-head">
           {c.sev && <span className={'desk-sev ' + c.sev}>{SYM[c.sev]} {c.sev}</span>}
           <span className="desk-card-title">{c.title}</span>
@@ -379,16 +222,23 @@ export function ReviewDesk({ session, onClose, onSend }: Props) {
             <span key={a} className="desk-label" title={c.axes.length > 1 ? 'Raised by more than one reviewer: merged into one comment' : undefined}>{AXIS_LABEL[a]}</span>
           ))}
           {c.round && <span className="desk-label new">New in round {c.round}</span>}
-          <span className={'desk-state ' + st}>{st !== 'fixed' && own(c.id) ? 'yours' : st}</span>
+          <span className={'desk-state ' + s}>{s !== 'fixed' && own(c.id) ? 'yours' : s}</span>
         </div>
-        {result && resultLine(result)}
-        {st === 'fixed' ? null : (
+        {result?.kind === 'fixed' && <div className="desk-result fixed">✓ Fixed in round {result.round}</div>}
+        {result?.kind === 'notfixed' && <div className="desk-result notfixed">✕ Not fixed in round {result.round}. Confirm to send it again, or dismiss it.</div>}
+        {result?.kind === 'answered' && (
+          <div className="desk-result answered">
+            <div>↩ {author ? title(author) : 'The author'} answered in round {result.round}:</div>
+            <div className="desk-answer">{result.note}</div>
+            <div>Dismiss to accept the answer, or confirm to send the comment again.</div>
+          </div>
+        )}
+        {s === 'fixed' ? null : (
           <>
-            {c.evidence && (
+            {(c.evidence || c.fix) && (
               <dl>
-                {c.file && (<><dt>Where</dt><dd className="mono">{c.file.split('/').pop()}:{c.line}</dd></>)}
-                <dt>Evidence</dt><dd>{c.evidence}</dd>
-                <dt>Fix</dt><dd>{c.fix}</dd>
+                {c.evidence && (<><dt>Evidence</dt><dd>{c.evidence}</dd></>)}
+                {c.fix && (<><dt>Fix</dt><dd>{c.fix}</dd></>)}
               </dl>
             )}
             {editing[c.id] !== undefined ? (
@@ -405,14 +255,14 @@ export function ReviewDesk({ session, onClose, onSend }: Props) {
                 {own(c.id) ? (
                   <div className="desk-actions">
                     <button type="button" className="desk-btn" onClick={() => setEditing((x) => ({ ...x, [c.id]: text }))}>Edit</button>
-                    <button type="button" className="desk-btn" onClick={() => removeMine(c.id)}>Delete</button>
+                    <button type="button" className="desk-btn" onClick={() => void apply(api.review.removeComment(session.id, c.id))}>Delete</button>
                   </div>
                 ) : (
                   <div className="desk-actions">
                     <button type="button" className="desk-btn primary" onClick={() => decide(c.id, { status: 'confirmed' })}>Confirm</button>
                     <button type="button" className="desk-btn" onClick={() => setEditing((x) => ({ ...x, [c.id]: text }))}>Edit</button>
                     <button type="button" className="desk-btn" onClick={() => decide(c.id, { status: 'dismissed' })}>Dismiss</button>
-                    <button type="button" className="desk-btn" onClick={() => decide(c.id, null)} disabled={st === 'pending'}>Reset</button>
+                    <button type="button" className="desk-btn" onClick={() => decide(c.id, null)} disabled={s === 'pending'}>Reset</button>
                     <span className="spacer" />
                     <button type="button" className="desk-btn ask" onClick={() => askClaude(c)} title="Ask the review session about this comment">Ask Claude</button>
                   </div>
@@ -427,46 +277,37 @@ export function ReviewDesk({ session, onClose, onSend }: Props) {
 
   const code = () => {
     if (adding && !adding.file) return <div className="desk-solo">{editor()}</div>
-    if (!current) return <div className="desk-empty">No comments.</div>
-    if (!current.file) return <div className="desk-solo">{card(current, true)}</div>
-    const lines = src[current.file].replace(/\n$/, '').split('\n')
-    const shown = all.filter((c) => c.file === current.file)
-    const added = ADDED[current.file] ?? new Set<number>()
+    if (!current) return <div className="desk-empty">No comments. Nothing to hand back.</div>
+    const file = current.file
+    if (!file || !r || !(file in r.sources)) return <div className="desk-solo">{card(current, true)}</div>
+    const lines = toLines(r.sources[file])
+    const shown = all.filter((c) => c.file === file)
+    const added = new Set(r.added[file] ?? [])
+    const hlLines = highlighted[file]
     return lines.map((t, i) => (
       <div key={i}>
         <div className={'desk-ln' + (added.has(i + 1) ? ' add' : '') + (i + 1 === current.line ? ' hl' : '')}>
-          <button type="button" className="n" title="Add your own comment on this line" onClick={() => setAdding({ file: current.file, line: i + 1, text: '' })}>
+          <button type="button" className="n" title="Add your own comment on this line" onClick={() => setAdding({ file, line: i + 1, text: '' })}>
             {i + 1}
           </button>
           <span className="mk" aria-label={added.has(i + 1) ? 'added' : undefined}>{added.has(i + 1) ? '+' : ''}</span>
-          <pre>{t}</pre>
+          {/* safeLine keeps only text and <span class>. */}
+          {hlLines ? <pre dangerouslySetInnerHTML={{ __html: hlLines[i] }} /> : <pre>{t}</pre>}
         </div>
         {shown.filter((c) => c.line === i + 1).map((c) => (
           <div key={c.id} className="desk-inline" ref={c.id === current.id ? curRef : undefined}>
             {card(c, c.id === current.id)}
           </div>
         ))}
-        {adding?.file === current.file && adding.line === i + 1 && <div className="desk-inline">{editor()}</div>}
+        {adding?.file === file && adding.line === i + 1 && <div className="desk-inline">{editor()}</div>}
       </div>
     ))
   }
 
   return (
-    <>
-      <div className="tabbar desk-tabbar" style={{ gridColumn: 3 }}>
-        <div className="tabs">
-          <div className="tab active">
-            <span className="tab-title">Review · {title(session)}</span>
-            <button type="button" className="tab-close" onClick={onClose} aria-label="Close Review Desk" title="Close Review Desk (ends the review session)">
-              <CloseIcon />
-            </button>
-          </div>
-        </div>
-        <div className="spacer" />
-        <span className="desk-proto" title="Dummy data, nothing is saved">PROTOTYPE</span>
-      </div>
-
-      <section className="desk" style={{ gridColumn: 3 }} aria-label="Review Desk">
+    <div className={'review-split' + (r ? ' has-review' : '')}>
+      {/* Always mounted, in the same place: the terminal below must never remount. */}
+      <section className="desk" hidden={!r} aria-label="Review Desk">
         <div className="desk-head">
           <label className="desk-next">
             <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} />
@@ -484,74 +325,45 @@ export function ReviewDesk({ session, onClose, onSend }: Props) {
           <div className="desk-banner" role="status">
             <span className="desk-spin" aria-hidden />
             {phase === 'waiting'
-              ? `Waiting for “${title(session)}” to fix the comments…`
+              ? `Waiting for “${author ? title(author) : 'the author'}” to fix the comments…`
               : full
-                ? 'Full review: the reviewer checks the whole MR again…'
-                : `Round ${round + 1}: the reviewer checks the new commits…`}
-          </div>
-        )}
-        <div className="desk-file mono">
-          {adding && !adding.file ? 'New general comment' : current ? (current.file ?? 'General comment') : ''}
-          <span className="desk-round">Round {round} · head {HEADS[round - 1] ?? HEADS.at(-1)}</span>
-        </div>
-        <div className="desk-code">{code()}</div>
-
-        <div className={'desk-claude' + (chatOpen ? '' : ' collapsed')}>
-          <div className="shell-bar">
-            <div className="shell-tab active">
-              <button type="button" className="tab-title" onClick={() => setChatOpen(true)}>Claude · review session</button>
-            </div>
-            <div className="spacer" />
-            <button type="button" className="shell-toggle" onClick={() => setChatOpen((o) => !o)} aria-expanded={chatOpen}>
-              {chatOpen ? '▾' : '▴'}
+                ? 'Full review: the reviewer checks the whole branch again…'
+                : `Round ${(r?.round ?? 1) + 1}: the reviewer checks the new commits…`}
+            <span className="spacer" />
+            <button type="button" className="desk-link" onClick={() => setPhase('review')} title="Stop waiting. Nothing is sent or stopped.">
+              Stop waiting
             </button>
           </div>
-          {chatOpen && (
-            <div className="desk-chat">
-              <div className="desk-chat-log">
-                <div className="desk-chat-note">Prototype: in the app, this is the review session's Claude Code terminal.</div>
-                {chat.map((l, i) => (
-                  <div key={i} className={'desk-chat-line ' + l.who}>
-                    <span className="who">{l.who === 'you' ? '>' : '●'}</span>
-                    <span>{l.text}</span>
-                  </div>
-                ))}
-                <div ref={chatEnd} />
-              </div>
-              <textarea
-                ref={inputRef}
-                className="desk-chat-input"
-                rows={2}
-                value={input}
-                placeholder="Talk to the reviewer: re-check a comment, add one, change the tone…"
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    sendChat()
-                  }
-                }}
-              />
-            </div>
-          )}
+        )}
+        {error && <div className="desk-banner error" role="alert">{error}</div>}
+        <div className="desk-file mono">
+          {adding && !adding.file ? 'New general comment' : current ? (current.file ?? 'General comment') : ''}
+          <span className="desk-round">Round {r?.round ?? 1} · head {r?.sha.slice(0, 8)}</span>
         </div>
-
+        <div className="desk-code">{code()}</div>
         <div className="desk-foot">
-          <button type="button" className="desk-btn big" disabled={busy} onClick={fullReview} title="Review the whole MR again, not only the new commits. Use it before you merge.">
+          <button type="button" className="desk-btn big" disabled={busy} onClick={fullReview} title="Review the whole branch again, not only the new commits. Use it before you merge.">
             Full review
           </button>
           <span className="spacer" />
           <button
             type="button"
             className="desk-btn primary big"
-            disabled={!toSend.length || busy}
-            onClick={send}
-            title={toSend.length ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to “${title(session)}” to fix. Then the reviewer checks the fixes.` : 'Confirm a comment first'}
+            disabled={!toSend.length || busy || !author}
+            onClick={handBack}
+            title={
+              !author
+                ? 'The reviewed session is not available'
+                : toSend.length
+                  ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to “${title(author)}” to fix. Then the reviewer checks the fixes.`
+                  : 'Confirm a comment first'
+            }
           >
             Hand back to agent ▸
           </button>
         </div>
       </section>
-    </>
+      <div className="desk-term">{terminal}</div>
+    </div>
   )
 }

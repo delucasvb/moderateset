@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { Session } from '../shared/types'
 import { api, cannotResume, title } from './format'
 import { CloseIcon } from './icons'
@@ -35,6 +35,8 @@ interface Props {
   /** Terminal with its find bar open, if any. */
   find?: string
   onCloseFind: () => void
+  /** Wraps the Claude Code terminal, e.g. in the Review Desk of a review session. */
+  wrap?: (terminal: ReactNode) => ReactNode
 }
 
 /** Claude Code on top; below it a resizable, collapsible panel with one sub-tab per shell (just its bar until one opens). */
@@ -49,7 +51,7 @@ export function Workspace(p: Props) {
       <div className="claude-area">
         {claude ? (
           <>
-            <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} claude />
+            {(p.wrap ?? ((t) => t))(<TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} claude />)}
             {p.find === p.space.term && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}
           </>
         ) : (

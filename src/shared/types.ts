@@ -24,6 +24,8 @@ export interface Meta {
   links: Link[]
   /** Runs sealed in a podman container with snitcher (new, resume and Copy). */
   sealed?: boolean
+  /** A review session: the session whose work it reviews (Review Desk). Set by main. */
+  reviewOf?: string
 }
 
 /** Facts read from one Claude Code session file. */
@@ -133,7 +135,75 @@ export interface SlashCommand {
 }
 
 /** Row and tab actions picked in a right-click menu, carried out by the renderer. */
-export type SessionAction = 'resume' | 'side' | 'copy' | 'pin' | 'shell' | 'moveTab' | 'closeTab'
+export type SessionAction = 'resume' | 'side' | 'copy' | 'pin' | 'shell' | 'moveTab' | 'closeTab' | 'review'
+
+/** Who raised a review comment: one of the three reviewers, or you. */
+export type ReviewAxis = 'correctness' | 'standards' | 'spec' | 'you'
+export type Severity = 'High' | 'Medium' | 'Low' | 'Nit'
+
+/** One comment of a review (review.json, written by the review-mr skill), or one of your own. */
+export interface ReviewComment {
+  id: string
+  /** More than one: duplicate comments of several reviewers, merged into this one. */
+  axes: ReviewAxis[]
+  /** Unset for your own comments. */
+  sev?: Severity
+  title: string
+  /** Repo path, or null for a general comment. */
+  file: string | null
+  /** Line in the file at the reviewed head, or null. */
+  line: number | null
+  body: string
+  /** The reviewers' evidence and fix, from the findings that refer to it. */
+  evidence?: string
+  fix?: string
+  /** The round that raised it, from round 2 on. */
+  round?: number
+}
+
+/** What a round found for a comment you sent to the author. */
+export interface ReviewResult {
+  kind: 'fixed' | 'notfixed' | 'answered'
+  round: number
+  /** The author's reason, when it did not fix it. */
+  note?: string
+}
+
+/** review.json, checked and cleaned by main. */
+export interface Review {
+  sha: string
+  mrUrl?: string
+  title?: string
+  /** 1 for the first review, then one more per round. */
+  round: number
+  comments: ReviewComment[]
+  results: Record<string, ReviewResult>
+  /** File text at `sha`, per repo path. */
+  sources: Record<string, string>
+  /** Lines the branch added, per repo path. */
+  added: Record<string, number[]>
+  /** Pygments HTML per repo path (untrusted: the renderer keeps only plain spans). */
+  highlighted: Record<string, string>
+}
+
+export interface ReviewDecision {
+  status: 'confirmed' | 'dismissed'
+  /** Your edited text. */
+  body?: string
+}
+
+/** review-state.json: your decisions and own comments for one reviewed head. */
+export interface ReviewState {
+  sha: string
+  decisions: Record<string, ReviewDecision>
+  mine: ReviewComment[]
+}
+
+/** A review session's review: the last review.json (if any) and your state for it. */
+export interface ReviewView {
+  review?: Review
+  state: ReviewState
+}
 
 /** Menu and shortcut commands sent from main. */
 export type Command =
@@ -205,6 +275,19 @@ export interface Api {
   onSessionAction(cb: (action: SessionAction, id: string) => void): () => void
   /** Native right-click menu for a tab: split it to the right (or move it back left), close it. Actions arrive via onSessionAction. */
   showTabMenu(id: string, onRight: boolean, canMove: boolean): void
+  review: {
+    /** Start a review session for a session (or return the one it has), in its folder. Undefined if it cannot start. */
+    start(sessionId: string): Promise<string | undefined>
+    /** The review of a review session, and your state for it. Starts watching its review.json. */
+    get(reviewId: string): Promise<ReviewView | undefined>
+    /** Confirm, edit or dismiss a comment (null: back to pending). Rewrites COMMENTS.md. */
+    decide(reviewId: string, commentId: string, decision: ReviewDecision | null): Promise<ReviewView | undefined>
+    /** Add your own comment, on a line or general (file null). It counts as kept. */
+    addComment(reviewId: string, file: string | null, line: number | null, body: string): Promise<ReviewView | undefined>
+    removeComment(reviewId: string, commentId: string): Promise<ReviewView | undefined>
+    /** review.json of that review session changed. */
+    onChanged(cb: (reviewId: string) => void): () => void
+  }
   pty: {
     /**
      * Start a terminal; no-op if it runs already. False if the session cannot be resumed.

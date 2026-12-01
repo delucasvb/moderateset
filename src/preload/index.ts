@@ -44,6 +44,14 @@ const api: Api = {
   showSessionMenu: (id) => void ipcRenderer.invoke('menu:session', id),
   showTabMenu: (id, onRight, canMove) => void ipcRenderer.invoke('menu:tab', id, onRight, canMove),
   onSessionAction: (cb) => listen<[SessionAction, string]>('session:action', cb),
+  review: {
+    start: (sessionId) => ipcRenderer.invoke('review:start', sessionId),
+    get: (reviewId) => ipcRenderer.invoke('review:get', reviewId),
+    decide: (reviewId, commentId, decision) => ipcRenderer.invoke('review:decide', reviewId, commentId, decision),
+    addComment: (reviewId, file, line, body) => ipcRenderer.invoke('review:addComment', reviewId, file, line, body),
+    removeComment: (reviewId, commentId) => ipcRenderer.invoke('review:removeComment', reviewId, commentId),
+    onChanged: (cb) => listen<[string]>('review:changed', cb),
+  },
   pty: {
     open: (id, cols, rows) => ipcRenderer.invoke('pty:open', id, cols, rows),
     write: (id, data) => ipcRenderer.send('pty:write', id, data),
