@@ -1,6 +1,6 @@
 {
   "name": "moderateset",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Browse, label and resume Claude Code and Codex sessions",
   "main": "out/main/index.js",
@@ -60,7 +60,12 @@
     "mac": {
       "category": "public.app-category.developer-tools",
       "target": "dir",
-      "identity": null
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSDocumentsFolderUsageDescription": "Moderateset needs access to run your sessions in project folders you choose in Documents.",
+        "NSLocalNetworkUsageDescription": "Moderateset needs access so commands in your sessions can connect to devices on your local network, for example over SSH."
+      }
     },
     "electronLanguages": [
       "en"

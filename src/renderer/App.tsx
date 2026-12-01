@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { Command, Meta, OpenTab, Provider, QuickStart, Session, Settings } from '../shared/types'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import type { CodexOptions, Command, Meta, OpenTab, Provider, QuickStart, Session, Settings } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 import { QuickStartDialog } from './QuickStartDialog'
 import { sortSessions } from '../shared/order'
@@ -64,6 +64,16 @@ export function App() {
   const [spaces, setSpaces] = useState<Record<string, Space>>({})
   // Claude Code terminals whose process ended by itself. The tab stays, but no longer counts as running.
   const [exited, setExited] = useState<Set<string>>(new Set())
+  const [waitingTerms, setWaitingTerms] = useState<Set<string>>(new Set())
+  const setWaiting = useCallback((termId: string, waiting: boolean) => {
+    setWaitingTerms((all) => {
+      if (all.has(termId) === waiting) return all
+      const next = new Set(all)
+      if (waiting) next.add(termId)
+      else next.delete(termId)
+      return next
+    })
+  }, [])
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [toast, setToast] = useState<{ title: string; detail?: string }>()
   const [settings, setSettings] = useState<Settings>()
@@ -134,9 +144,10 @@ export function App() {
           return
         }
         writeNote(termId, `Agent exited${code ? ` (code ${code})` : ''}. Press Play to resume again.`)
+        setWaiting(termId, false)
         setExited((x) => new Set(x).add(termId))
       }),
-    [],
+    [setWaiting],
   )
   const clearExited = (id: string) =>
     setExited((x) => {
@@ -202,6 +213,7 @@ export function App() {
     if (!spaces[id]?.claude) updateSpace(id, (sp) => ({ ...sp, claude: true })) // the new TerminalView starts it
     else if (exited.has(term)) {
       clearExited(term)
+      setWaiting(term, false)
       restart(term)
     }
     select(id)
@@ -247,6 +259,7 @@ export function App() {
     }
     const term = spaces[id]?.term ?? id
     api.pty.close(term)
+    setWaiting(term, false)
     spaces[id]?.shells.forEach((t) => api.pty.close(t))
     clearExited(term)
     setSpaces((all) => {
@@ -314,8 +327,8 @@ export function App() {
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
   /** Start a fresh session in a new tab. False if the folder doesn't exist. */
-  const startSession = async (folder: string, prompt: string, provider: Provider = 'claude') => {
-    const id = await api.newSession(folder, prompt, provider)
+  const startSession = async (folder: string, prompt: string, provider: Provider = 'claude', codex?: CodexOptions) => {
+    const id = await api.newSession(folder, prompt, provider, codex)
     if (!id) return false
     rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
@@ -406,7 +419,7 @@ export function App() {
       const q = settings?.quickStarts[i]
       if (!q) return
       if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
-      void startSession(q.folder, q.prompt, q.provider).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+      void startSession(q.folder, q.prompt, q.provider, q.codex).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
     }),
   )
   useEffect(() =>
@@ -493,6 +506,7 @@ export function App() {
               tabs={g.tabs}
               find={find}
               activeTab={shown(gi)}
+              isWaiting={(id) => isRunning(id) && waitingTerms.has(spaces[id].term)}
               onSelect={select}
               onClose={close}
               // A lone tab has nothing to sit beside, so it can't split.
@@ -535,6 +549,7 @@ export function App() {
                 font={settings.terminalFont}
                 fontSize={settings.terminalFontSize}
                 onPlay={() => play(id)}
+                onWaiting={setWaiting}
                 onNewShell={() => newShell(id)}
                 onSelectShell={(t) => selectShell(id, t)}
                 onCloseShell={(t) => closeShell(id, t)}
@@ -571,8 +586,8 @@ export function App() {
           initialProvider={settings?.defaultProvider ?? 'claude'}
           recentFolders={recentFolders}
           onStart={startSession}
-          onSaveQuickStart={(name, folder, prompt, provider) =>
-            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt, provider }] })
+          onSaveQuickStart={(name, folder, prompt, provider, codex) =>
+            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt, provider, ...(codex && { codex }) }] })
           }
           onClose={() => setNewOpen(false)}
         />
@@ -581,7 +596,7 @@ export function App() {
         <QuickStartDialog
           key={asking.id}
           quickStart={asking}
-          onStart={(prompt) => startSession(asking.folder, prompt, asking.provider)}
+          onStart={(prompt) => startSession(asking.folder, prompt, asking.provider, asking.codex)}
           onClose={() => setAsking(undefined)}
         />
       )}

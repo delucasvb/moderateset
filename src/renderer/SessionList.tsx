@@ -104,6 +104,23 @@ export function SessionList({ searchRef, ...p }: Props) {
             </button>
           ))}
         </div>
+        <div className="new-split">
+          <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new session (⌘N)">
+            <span aria-hidden="true">+</span> New session
+          </button>
+          <button
+            type="button"
+            className="new-session new-more"
+            aria-label="Quick starts"
+            title="Quick starts (⌥⌘1–9)"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              api.showQuickStartMenu(r.left, r.bottom + 4)
+            }}
+          >
+            ▾
+          </button>
+        </div>
       </div>
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -116,27 +133,7 @@ export function SessionList({ searchRef, ...p }: Props) {
             </div>
           )}
           <div className="group">
-            {/* Header and New session stick together, so the button stays in view. */}
-            <div className="group-head">
-              <div className="section">ALL SESSIONS · {rest.length}</div>
-              <div className="new-split">
-                <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new session (⌘N)">
-                  <span aria-hidden="true">+</span> New session
-                </button>
-                <button
-                  type="button"
-                  className="new-session new-more"
-                  aria-label="Quick starts"
-                  title="Quick starts (⌥⌘1–9)"
-                  onClick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect()
-                    api.showQuickStartMenu(r.left, r.bottom + 4)
-                  }}
-                >
-                  ▾
-                </button>
-              </div>
-            </div>
+            <div className="section">ALL SESSIONS · {rest.length}</div>
             {rows(rest)}
             {p.sessions.length === 0 &&
           (p.total === 0 ? (

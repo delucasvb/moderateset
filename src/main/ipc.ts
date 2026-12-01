@@ -7,10 +7,12 @@ import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'ele
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { readCodexTranscript, scanCodexHistory, watchCodexHistory } from './history/codex'
 import { listSlashCommands } from './commands'
+import { listCodexModels } from './codexModels'
+import { cleanCodexOptions } from '../shared/codex'
 import { closePty, followSession, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
-import { STATUSES, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
+import { STATUSES, type CodexOptions, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
 
@@ -253,10 +255,11 @@ export async function setupIpc(
     return n && existsSync(n.cwd) ? { id: n.id, cwd: n.cwd, isNew: true } : undefined
   }
 
-  // Opening prompts wait here until the session's terminal starts; sent once, never on a restart.
-  const openingPrompts = new Map<string, string>()
+  // Launch overrides wait until the terminal starts; sent once, never on a resume.
+  const pendingStarts = new Map<string, { prompt?: string; codex?: CodexOptions }>()
+  ipcMain.handle('codex:models', () => listCodexModels(settings.codexHistoryDir))
 
-  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown) => {
+  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown, codexIn: unknown) => {
     const provider = providerIn ?? settings.defaultProvider
     if (provider !== 'claude' && provider !== 'codex') return undefined
     const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
@@ -265,8 +268,8 @@ export async function setupIpc(
     const n: NewSession = { id: `${provider === 'codex' ? 'codex:' : ''}${randomUUID()}`, provider, cwd: resolve(cwd), createdAt: new Date().toISOString() }
     if (prompt) {
       n.firstPrompt = prompt.replace(/\s+/g, ' ').slice(0, 500) // same shape as the history reader's
-      openingPrompts.set(n.id, prompt)
     }
+    pendingStarts.set(n.id, { prompt: prompt || undefined, codex: provider === 'codex' ? cleanCodexOptions(codexIn) : undefined })
     fresh.set(n.id, n)
     meta[n.id] = { ...meta[n.id], status: 'In Progress' } // new work; existing sessions default to Parked
     scheduleSave()
@@ -296,13 +299,13 @@ export async function setupIpc(
     const h = startable(shell ? shell[1] : termId)
     if (!h) return false
     const kind = shell ? 'shell' : h.isNew ? 'new' : 'resume'
-    const prompt = kind === 'new' ? openingPrompts.get(h.id) : undefined
+    const options = kind === 'new' ? pendingStarts.get(h.id) : undefined
     try {
       const opened = openPty(termId, h.id, kind, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
         data: (sid, data) => send('pty:data', sid, data),
         exit: (sid, code) => send('pty:exit', sid, code),
-      }, prompt, settings.codexCommand)
-      if (opened && !shell) openingPrompts.delete(h.id)
+      }, options?.prompt, settings.codexCommand, options?.codex)
+      if (opened && !shell) pendingStarts.delete(h.id)
       return opened
     } catch (e) {
       send('pty:data', termId, `\r\nCould not start terminal: ${String(e)}\r\n`)
@@ -327,7 +330,7 @@ export async function setupIpc(
     const gone = ids.filter((id) => !history.some((x) => x.id === latest(id)) && fresh.delete(id))
     gone.forEach((id) => {
       delete meta[id]
-      openingPrompts.delete(id)
+      pendingStarts.delete(id)
     })
     if (!gone.length) return
     scheduleSave()

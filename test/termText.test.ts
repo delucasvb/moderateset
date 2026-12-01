@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { decodeOsc52, findUrls } from '../src/renderer/termText'
+import { decodeOsc52, findUrls, isAttentionNotification } from '../src/renderer/termText'
+
+it('accepts agent attention signals and ignores other OSC 9 uses', () => {
+  expect(isAttentionNotification('claude', 'moderateset:waiting')).toBe(true)
+  expect(isAttentionNotification('claude', 'Other desktop notification')).toBe(false)
+  expect(isAttentionNotification('codex', 'Approval requested: npm test')).toBe(true)
+  expect(isAttentionNotification('codex', '4;1;50')).toBe(false)
+  expect(isAttentionNotification('codex', '')).toBe(false)
+})
 
 describe('findUrls', () => {
   it('finds http(s) URLs and leaves out trailing punctuation', () => {

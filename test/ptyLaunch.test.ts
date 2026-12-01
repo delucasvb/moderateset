@@ -1,8 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { opendirSync } from 'node:fs'
 import { spawn } from 'node-pty'
 import { closePty, followSession, isRunning, openPty } from '../src/main/pty'
 
 vi.mock('node-pty', () => ({ spawn: vi.fn(() => ({ onData: vi.fn(), onExit: vi.fn(), kill: vi.fn() })) }))
+vi.mock('node:fs', () => ({ opendirSync: vi.fn(() => ({ closeSync: vi.fn() })) }))
 
 const events = { data: vi.fn(), exit: vi.fn() }
 const ID = 'codex:66666666-6666-4666-8666-666666666666'
@@ -13,9 +15,21 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+test('a protected directory is reported before starting the shell and can be retried', () => {
+  const cwd = '/Users/example/Documents/project'
+  vi.mocked(opendirSync).mockImplementationOnce(() => {
+    throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
+  })
+
+  expect(() => openPty(ID, ID, 'new', cwd, 80, 24, events)).toThrow('Privacy & Security → Files & Folders')
+  expect(spawn).not.toHaveBeenCalled()
+  expect(isRunning(ID)).toBe(false)
+  expect(openPty(ID, ID, 'new', cwd, 80, 24, events)).toBe(true)
+})
+
 test('new Codex launch uses the wrapper, quotes the prompt and sets an exact history marker', () => {
   expect(openPty(ID, ID, 'new', '/repo', 80, 24, events, 'hello', 'caveman codex')).toBe(true)
-  expect(spawn).toHaveBeenCalledWith(expect.any(String), ['-l', '-i', '-c', "exec caveman codex --no-daemon -- 'hello'"], expect.objectContaining({
+  expect(spawn).toHaveBeenCalledWith(expect.any(String), ['-l', '-i', '-c', expect.stringMatching(/^exec caveman codex --no-daemon -c .+ -- 'hello'$/)], expect.objectContaining({
     cwd: '/repo', env: expect.objectContaining({ CODEX_INTERNAL_ORIGINATOR_OVERRIDE: `moderateset-${ID.slice(6)}` }),
   }))
   followSession(ID, 'codex:real')
@@ -29,10 +43,15 @@ test('new Codex launch uses the wrapper, quotes the prompt and sets an exact his
 
 test('Codex resume and Claude launches keep their own syntax; shells stay plain', () => {
   openPty(ID, ID, 'resume', '/repo', 80, 24, events, undefined, 'caveman codex')
-  expect(vi.mocked(spawn).mock.calls[0][1]).toEqual(['-l', '-i', '-c', `exec caveman codex --no-daemon resume '${ID.slice(6)}'`])
+  expect(vi.mocked(spawn).mock.calls[0][1]).toEqual(['-l', '-i', '-c', expect.stringMatching(new RegExp(`^exec caveman codex --no-daemon -c .+ resume '${ID.slice(6)}'$`))])
   expect(vi.mocked(spawn).mock.calls[0][2]?.env).not.toHaveProperty('CODEX_INTERNAL_ORIGINATOR_OVERRIDE')
   openPty('claude-id', 'claude-id', 'new', '/repo', 80, 24, events, 'hello', 'caveman codex')
-  expect(vi.mocked(spawn).mock.calls[1][1]).toEqual(['-l', '-i', '-c', "exec claude --session-id 'claude-id' -- 'hello'"])
+  expect(vi.mocked(spawn).mock.calls[1][1]).toEqual(['-l', '-i', '-c', expect.stringMatching(/^exec claude --settings .+ --session-id 'claude-id' -- 'hello'$/)])
   openPty(`${ID}:shell:1`, ID, 'shell', '/repo', 80, 24, events)
   expect(vi.mocked(spawn).mock.calls[2][1]).toEqual(['-l'])
+})
+
+test('new Codex launch forwards the selected model and effort along with notifications', () => {
+  openPty(ID, ID, 'new', '/repo', 80, 24, events, 'hello', 'caveman codex', { model: 'chosen-model', effort: 'xhigh' })
+  expect(vi.mocked(spawn).mock.calls[0][1]).toEqual(['-l', '-i', '-c', expect.stringContaining(" --model 'chosen-model' -c 'model_reasoning_effort=\"xhigh\"' -- 'hello'")])
 })

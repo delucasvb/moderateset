@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { tildify } from './format'
+import { useEffect, useId, useRef, useState } from 'react'
+import { api, tildify } from './format'
 import { FolderField } from './FolderField'
 import { PromptField } from './PromptField'
-import { providerName, type Provider } from '../shared/types'
+import { cleanCodexOptions } from '../shared/codex'
+import { CODEX_EFFORTS, providerName, type CodexEffort, type CodexModel, type CodexOptions, type Provider } from '../shared/types'
 
 interface Props {
   /** Folder to start with, e.g. the last one used. */
@@ -10,9 +11,9 @@ interface Props {
   initialProvider: Provider
   /** Folders of existing sessions, most recent first; suggested when they match what's typed. */
   recentFolders: string[]
-  onStart: (folder: string, prompt: string, provider: Provider) => Promise<boolean>
+  onStart: (folder: string, prompt: string, provider: Provider, codex?: CodexOptions) => Promise<boolean>
   /** Save the folder and prompt as a quick start under `name`. */
-  onSaveQuickStart: (name: string, folder: string, prompt: string, provider: Provider) => void
+  onSaveQuickStart: (name: string, folder: string, prompt: string, provider: Provider, codex?: CodexOptions) => void
   onClose: () => void
 }
 
@@ -27,13 +28,19 @@ export function NewSessionDialog({ initialFolder, initialProvider, recentFolders
   const [folder, setFolder] = useState(tildify(initialFolder))
   const [prompt, setPrompt] = useState('')
   const [provider, setProvider] = useState(initialProvider)
+  const [codex, setCodex] = useState<CodexOptions>({})
+  const [models, setModels] = useState<CodexModel[]>([])
+  const modelListId = useId()
+  const efforts = models.find((m) => m.id === codex.model?.trim())?.efforts ?? CODEX_EFFORTS
+  const effort = codex.effort && efforts.includes(codex.effort) ? codex.effort : undefined
+  const options = provider === 'codex' ? cleanCodexOptions({ model: codex.model, effort }) : undefined
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [quickName, setQuickName] = useState<string>() // shown while naming a new quick start
   const [savedQuick, setSavedQuick] = useState(false)
   const saveQuick = () => {
     if (!quickName?.trim() || !folder.trim()) return
-    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, provider)
+    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, provider, options)
     setQuickName(undefined)
     setSavedQuick(true)
   }
@@ -43,10 +50,14 @@ export function NewSessionDialog({ initialFolder, initialProvider, recentFolders
     folderRef.current?.select()
   }, [])
 
+  useEffect(() => {
+    if (provider === 'codex') void api.listCodexModels().then(setModels).catch(() => setModels([]))
+  }, [provider])
+
   const start = async () => {
     if (!folder.trim() || busy) return
     setBusy(true)
-    const ok = await onStart(folder.trim(), prompt, provider)
+    const ok = await onStart(folder.trim(), prompt, provider, options)
     setBusy(false)
     if (ok) ref.current?.close()
     else setError('Folder not found')
@@ -71,6 +82,36 @@ export function NewSessionDialog({ initialFolder, initialProvider, recentFolders
               <option value="codex">Codex</option>
             </select>
           </label>
+          {provider === 'codex' && (
+            <div className="field">
+              <div className="field-row codex-options">
+                <label className="field">
+                  <span>Model</span>
+                  <input
+                    type="text"
+                    list={modelListId}
+                    value={codex.model ?? ''}
+                    placeholder="Codex default"
+                    spellCheck={false}
+                    autoComplete="off"
+                    maxLength={200}
+                    onChange={(e) => setCodex({ model: e.target.value })}
+                  />
+                  <datalist id={modelListId}>
+                    {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </datalist>
+                </label>
+                <label className="field">
+                  <span>Effort</span>
+                  <select value={effort ?? ''} onChange={(e) => setCodex({ ...codex, effort: e.target.value as CodexEffort || undefined })}>
+                    <option value="">Codex default</option>
+                    {efforts.map((effort) => <option key={effort} value={effort}>{effort === 'xhigh' ? 'Extra high' : effort[0].toUpperCase() + effort.slice(1)}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="hint">Leave the model empty and effort on Codex default to use Codex’s own settings.</div>
+            </div>
+          )}
           <label className="field">
             <span>Folder</span>
             <FolderField

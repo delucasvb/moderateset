@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react'
 import { api } from './format'
 import { remapKey } from './keys'
 import type { Provider } from '../shared/types'
-import { decodeOsc52, findUrls } from './termText'
+import { decodeOsc52, findUrls, isAttentionNotification } from './termText'
 
 const terms = new Map<string, { term: XTerm; fit: FitAddon; search: SearchAddon }>()
 
@@ -72,6 +72,7 @@ interface Props {
   fontSize: number
   /** Agent key mappings; shells keep their word-navigation shortcuts. */
   provider: Provider | 'shell'
+  onWaiting?: (id: string, waiting: boolean) => void
 }
 
 /** One terminal. Stays mounted while hidden so scrollback survives switching. Focuses itself when it starts. */
@@ -104,7 +105,7 @@ function urlLinks(term: XTerm, el: HTMLElement): ILinkProvider {
   }
 }
 
-export function TerminalView({ id, active, font, fontSize, provider }: Props) {
+export function TerminalView({ id, active, font, fontSize, provider, onWaiting }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   // Options at creation time; font changes later go through the effect below.
   const initial = useRef({ font, fontSize, provider })
@@ -131,6 +132,13 @@ export function TerminalView({ id, active, font, fontSize, provider }: Props) {
       if (text !== undefined) api.writeClipboard(text)
       return true
     })
+    if (provider !== 'shell') {
+      term.parser.registerOscHandler(9, (data) => {
+        if (!isAttentionNotification(provider, data)) return false
+        onWaiting?.(id, true)
+        return true
+      })
+    }
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       term.focus() // Copy and Paste act on the focused terminal
@@ -147,7 +155,10 @@ export function TerminalView({ id, active, font, fontSize, provider }: Props) {
       if (e.type === 'keydown') api.pty.write(id, seq)
       return false
     })
-    term.onData((d) => api.pty.write(id, d))
+    term.onData((d) => {
+      if (d === '\r' || d === '\n' || d === '\x03' || d === '\x1b') onWaiting?.(id, false)
+      api.pty.write(id, d)
+    })
     term.onResize(({ cols, rows }) => api.pty.resize(id, cols, rows))
 
     let disposed = false
@@ -172,7 +183,7 @@ export function TerminalView({ id, active, font, fontSize, provider }: Props) {
       if (terms.get(id)?.term === term) terms.delete(id)
       term.dispose()
     }
-  }, [id])
+  }, [id, onWaiting])
 
   useEffect(() => {
     const t = terms.get(id)

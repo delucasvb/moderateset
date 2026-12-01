@@ -125,6 +125,7 @@ One window: session list on the left, terminal tabs filling the centre, and a co
 
 - **Left — session list:** pinned group on top, then one flat list of all sessions in manual order. Sessions with status Done move to a "Done" section docked at the bottom of the pane, always in view; its rows scroll inside it. Status wins over pin. Every group header (Pinned, All sessions, Done) is sticky and shows a count. The divider above Done can be dragged to resize it (double-click resets). Scrollbars auto-hide, as in Mac apps. No grouping by project; search and the status filter do that job. Each row shows name (or first prompt), project folder, a running indicator, and the Play and Copy buttons. Clicking a row selects it and shows its details.
 - **Centre — terminal tabs:** one tab per open session (drag a tab sideways to reorder; the order is kept when tabs reopen), running Claude Code, optionally with shells: a resizable, collapsible panel below Claude (always there: collapsed to its bar, with a "+ zsh" button, until a shell opens) holds plain shells (the user's login shell) in the session's folder, one sub-tab each. Closing a shell (its ×, `exit`, or Cmd+W while it has focus) ends only that shell; closing the session tab ends Claude and its shells. New shells get focus. Closing a tab ends that process; the session stays in the list and can be resumed. If Claude Code exits by itself, the tab stays open with an "exited" line until closed, and the session no longer counts as running. The active tab joins the terminal below it; inactive tabs are slightly shorter, with a lighter fill and a dimmer label.
+- **Waiting for input:** an amber dot marks an agent tab after a turn or when the agent requests input or approval. It clears on terminal submission, cancellation or agent exit. Moderateset receives terminal notifications from Codex and Claude Code hooks.
 - **Split (like VS Code's editor groups):** the centre can show two tab groups side by side, each with its own tabs and active tab; the divider runs through the tab bar and can be dragged (double-click resets to 50/50). Cmd+D moves the current tab to the other side (creating the right side, which hides the details panel for room); a side whose last tab leaves or closes goes away. A session is open on one side only. Clicking into a side, or Cmd+Option+←/→, focuses it: the focused side's tab is the list selection, and drives the details panel and all shortcuts. Ctrl+Tab and Cmd+Shift+] / [ cycle within the focused side. Moving a tab never restarts its terminals. The split and each side's tabs are kept when tabs reopen.
 - **Right — details panel:** editable name, description, status and notes, saved automatically, plus read-only facts from Claude Code (folder, branch, first prompt, created, message count). Collapsible, so the terminal can take the full width. The selected session drives all three panes: selecting a row shows its tab if it is open, or a "not open" placeholder with Resume in the centre; selecting a tab selects its row.
 - **Empty state:** "No sessions found in \~/.claude/projects" with a button to pick another location. With no tabs open, the centre shows "Press Play on a session to start".
@@ -190,19 +191,12 @@ cd '<cwd>' && claude --resume <session-id>
 
 ## Future-proofing
 
-Two later features get a hook in the MVP so they don't need a rewrite.
-
 **Task sources (Obsidian, Jira)**
 
 - A `TaskSource` interface: `listTasks()`, `getTask(id)`, `openTask(id)`
 - Adapters later: Obsidian (markdown checkboxes in a vault folder) and Jira (REST API)
 - Sessions link to tasks through the reserved `links` field, e.g. `{ source: "jira", id: "ABC-123" }`
 - MVP ships the interface and the field, no adapters and no UI
-
-**Live status (working / waiting / done)**
-
-- Running comes for free: the app owns the terminal processes. Waiting and done need Claude Code hooks (e.g. on stop or notification) writing a small status file per session
-- The app already watches files, so this becomes one extra watcher plus a badge in the list
 
 **Architecture**
 

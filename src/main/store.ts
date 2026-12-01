@@ -4,6 +4,7 @@ import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import type { HistoryInfo, Meta, OpenTab, Provider, QuickStart, Session, Settings } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { sortSessions } from '../shared/order'
+import { cleanCodexOptions } from '../shared/codex'
 
 export type MetaMap = Record<string, Partial<Meta>>
 
@@ -88,7 +89,8 @@ function cleanQuickStart(q: unknown): QuickStart[] {
   const str = (k: string, max: number) => (typeof o[k] === 'string' ? (o[k] as string).slice(0, max) : '')
   const folder = str('folder', 1000).trim()
   if (!folder.startsWith('/') && !folder.startsWith('~')) return []
-  return [{ id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder, ...(o.provider === 'codex' && { provider: 'codex' as const }) }]
+  const codex = o.provider === 'codex' ? cleanCodexOptions(o.codex) : undefined
+  return [{ id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder, ...(o.provider === 'codex' && { provider: 'codex' as const }), ...(codex && { codex }) }]
 }
 
 /** Missing or unreadable file → defaults. Settings are easy to redo, so no backup. */

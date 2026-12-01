@@ -1,12 +1,35 @@
+import type { CodexOptions } from './types'
+
 /** Single-quote for POSIX shells: 'it'\''s' */
 export const shellQuote = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`
 
+const claudeWaiting = {
+  type: 'command',
+  command: `printf '%s' ${shellQuote(JSON.stringify({ terminalSequence: '\x1b]9;moderateset:waiting\x07' }))}`,
+}
+const claudeNotifications = shellQuote(JSON.stringify({
+  hooks: {
+    Stop: [{ hooks: [claudeWaiting] }],
+    PreToolUse: [{ matcher: 'AskUserQuestion|ExitPlanMode', hooks: [claudeWaiting] }],
+    Notification: [{ matcher: 'permission_prompt|elicitation_dialog|elicitation_url_dialog', hooks: [claudeWaiting] }],
+  },
+}))
+const codexNotifications = [
+  'tui.notifications=["agent-turn-complete","approval-requested","plan-mode-prompt"]',
+  'tui.notification_method="osc9"',
+  'tui.notification_condition="always"',
+].map((value) => ` -c ${shellQuote(value)}`).join('')
+
 /** The command prefix is trusted user configuration; prompt and id are always shell-quoted. */
-export function sessionCommand(id: string, isNew = false, prompt?: string, codexCommand = 'codex'): string {
+export function sessionCommand(id: string, isNew = false, prompt?: string, codexCommand = 'codex', terminalNotifications = false, codex?: CodexOptions): string {
   const opening = prompt ? ` -- ${shellQuote(prompt)}` : ''
   // A shared daemon uses its own originator, losing the new terminal's history identity.
-  if (id.startsWith('codex:')) return `${codexCommand} --no-daemon${isNew ? opening : ` resume ${shellQuote(id.slice(6))}`}`
-  return `claude ${isNew ? '--session-id' : '--resume'} ${shellQuote(id)}${isNew ? opening : ''}`
+  if (id.startsWith('codex:')) {
+    const model = isNew && codex?.model ? ` --model ${shellQuote(codex.model)}` : ''
+    const effort = isNew && codex?.effort ? ` -c ${shellQuote(`model_reasoning_effort=${JSON.stringify(codex.effort)}`)}` : ''
+    return `${codexCommand} --no-daemon${terminalNotifications ? codexNotifications : ''}${model}${effort}${isNew ? opening : ` resume ${shellQuote(id.slice(6))}`}`
+  }
+  return `claude${terminalNotifications ? ` --settings ${claudeNotifications}` : ''} ${isNew ? '--session-id' : '--resume'} ${shellQuote(id)}${isNew ? opening : ''}`
 }
 
 export const resumeCommand = (cwd: string, id: string, codexCommand = 'codex'): string =>

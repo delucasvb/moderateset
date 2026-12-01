@@ -100,6 +100,19 @@ test('cleanSettings: quick starts keep valid entries only', () => {
   expect(qs.askDoneOnClose).toBe(false)
 })
 
+test('Codex quick starts keep explicit launch choices; old and Claude presets keep their defaults', () => {
+  const quickStarts = [
+    { id: 'a', name: 'Selected', folder: '/repo', prompt: 'hello', provider: 'codex', codex: { model: ' chosen-model ', effort: 'high', extra: 'ignored' } },
+    { id: 'b', name: 'Default', folder: '/repo', prompt: '', provider: 'codex' },
+    { id: 'c', name: 'Claude', folder: '/repo', prompt: '', codex: { model: 'ignored', effort: 'high' } },
+  ]
+  const settings = cleanSettings({ quickStarts }, DEF, '/h/.claude')
+  expect(settings.quickStarts[0].codex).toEqual({ model: 'chosen-model', effort: 'high' })
+  expect(settings.quickStarts[1]).not.toHaveProperty('codex')
+  expect(settings.quickStarts[2]).not.toHaveProperty('codex')
+  expect(cleanSettings(JSON.parse(JSON.stringify(settings)), DEF, '/h/.claude').quickStarts).toEqual(settings.quickStarts)
+})
+
 test('cleanSettings: open tabs keep valid entries, with sane shell counts', () => {
   const s = cleanSettings(
     { openTabs: [{ id: 'a', claude: true, shells: 2, panelOpen: false, group: 1, active: true }, { id: 'b', shells: 99.7, group: 7 }, { claude: true }, 'junk', { id: 'c', shells: -3, claude: 'yes' }], activeTab: 'a' },

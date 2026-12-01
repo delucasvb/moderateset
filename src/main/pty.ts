@@ -1,9 +1,11 @@
 // Terminal processes, keyed by terminal id: the session id for its Claude Code process,
 // `<session id>:shell:<n>` for a plain shell in the session's folder. A terminal keeps its id for life,
 // even when Claude Code continues the conversation under a new session id (see followSession).
+import { opendirSync } from 'node:fs'
 import { spawn, type IPty } from 'node-pty'
 import { basename } from 'node:path'
 import { sessionCommand } from '../shared/resume'
+import type { CodexOptions } from '../shared/types'
 
 const ptys = new Map<string, IPty>()
 /** Session each Claude Code terminal runs. */
@@ -44,12 +46,21 @@ export function openPty(
   on: PtyEvents,
   prompt?: string,
   codexCommand = 'codex',
+  codex?: CodexOptions,
 ): boolean {
   if (ptys.has(termId)) return true
   if (kind !== 'shell' && isRunning(sessionId)) return false
+  // macOS can allow stat and chdir on protected folders while denying reads and getcwd.
+  try {
+    opendirSync(cwd).closeSync()
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'EPERM' && code !== 'EACCES') throw error
+    throw new Error(`Cannot read ${JSON.stringify(cwd)}. Check the folder's permissions. For protected folders, allow access in macOS System Settings → Privacy & Security → Files & Folders.`, { cause: error })
+  }
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
   const shell = process.env.SHELL || '/bin/zsh'
-  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec ${sessionCommand(sessionId, kind === 'new', prompt, codexCommand)}`]
+  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `exec ${sessionCommand(sessionId, kind === 'new', prompt, codexCommand, true, codex)}`]
   const childEnv = env()
   // shortcut: Codex has no --session-id; use its originator marker until it offers a public launch id.
   if (kind === 'new' && sessionId.startsWith('codex:')) childEnv.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = `moderateset-${sessionId.slice(6)}`

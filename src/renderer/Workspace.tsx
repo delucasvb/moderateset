@@ -28,6 +28,7 @@ interface Props {
   font: string
   fontSize: number
   onPlay: () => void
+  onWaiting: (id: string, waiting: boolean) => void
   onNewShell: () => void
   onSelectShell: (id: string) => void
   onCloseShell: (id: string) => void
@@ -49,7 +50,7 @@ export function Workspace(p: Props) {
       <div className="claude-area">
         {claude ? (
           <>
-            <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} provider={p.session.provider} />
+            <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} provider={p.session.provider} onWaiting={p.onWaiting} />
             {p.find === p.space.term && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}
           </>
         ) : (

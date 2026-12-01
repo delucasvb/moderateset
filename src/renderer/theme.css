@@ -54,8 +54,7 @@ input, textarea, select { font: inherit; }
 .group { display: flex; flex-direction: column; gap: 2px; }
 .section { padding: 10px 12px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-muted); }
 /* Sticky inside its group: it stays on top while the group scrolls, then the next header pushes it out. */
-.group > .section, .group-head { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); }
-.group-head { display: flex; flex-direction: column; padding-bottom: 4px; }
+.group > .section { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); }
 .new-session { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; margin: 2px 0; border: 1px dashed var(--border-input); border-radius: 8px; background: transparent; color: var(--text); font-size: 14px; font-weight: 500; }
 .new-session span { font-size: 18px; line-height: 1; color: var(--text-label); }
 .new-session:hover { background: var(--bg-input); border-style: solid; }
@@ -108,6 +107,7 @@ input, textarea, select { font: inherit; }
 .tab:not(.active):hover, .shell-tab:not(.active):hover { color: var(--text-strong-muted); }
 .tab.dragging { position: relative; z-index: 2; opacity: 0.85; }
 .tab.active { height: 36px; background: var(--bg-terminal); color: #f2f0eb; }
+.tab-waiting { flex: 0 0 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--status-parked); }
 .tab-title { background: transparent; border: none; padding: 0 8px 0 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
 .tab-close { width: 24px; height: 24px; border: none; background: transparent; border-radius: 4px; display: flex; align-items: center; justify-content: center; }
 .tab-close:hover { background: var(--border-input); }
@@ -175,6 +175,7 @@ input, textarea, select { font: inherit; }
 
 /* New session dialog */
 .new-dialog { width: 560px; }
+.codex-options > .field { flex: 1; min-width: 0; }
 .new-dialog .actions { justify-content: flex-end; }
 .new-dialog .actions .btn-primary { flex-grow: 0; padding: 0 20px; }
 .combo { position: relative; }

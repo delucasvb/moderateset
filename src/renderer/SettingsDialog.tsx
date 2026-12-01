@@ -191,6 +191,7 @@ function QuickStartRow({ q, recentFolders, shortcut, onChange, onUp, onDown, onR
           if (/^[/~]/.test(v.trim())) onChange({ folder: v.trim().replace(/(.)\/+$/, '$1') })
         }}
       />
+      {q.provider === 'codex' && q.codex && <div className="hint">Model: {q.codex.model ?? 'Codex default'} · Effort: {q.codex.effort ?? 'Codex default'}</div>}
       <PromptField
         value={prompt}
         onChange={(v) => {

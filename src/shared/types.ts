@@ -4,6 +4,18 @@ export const STATUSES: Status[] = ['In Progress', 'Parked', 'Done']
 export type Provider = 'claude' | 'codex'
 export const providerName = (provider?: Provider) => provider === 'codex' ? 'Codex' : 'Claude Code'
 
+export const CODEX_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
+export type CodexEffort = (typeof CODEX_EFFORTS)[number]
+export interface CodexOptions {
+  model?: string
+  effort?: CodexEffort
+}
+export interface CodexModel {
+  id: string
+  name: string
+  efforts: CodexEffort[]
+}
+
 /** Reserved for task sources (Obsidian, Jira). No adapters in the MVP. */
 export interface Link {
   source: string
@@ -69,6 +81,7 @@ export interface QuickStart {
   id: string
   /** Missing in older presets: Claude Code. */
   provider?: Provider
+  codex?: CodexOptions
   name: string
   /** Opening prompt; empty opens the agent without a prompt. */
   prompt: string
@@ -140,7 +153,9 @@ export interface Api {
    * Start a session in `cwd` (may start with ~), optionally with a prompt; provider defaults to settings.
    * Returns its id, or undefined if the folder doesn't exist.
    */
-  newSession(cwd: string, prompt?: string, provider?: Provider): Promise<string | undefined>
+  newSession(cwd: string, prompt?: string, provider?: Provider, codex?: CodexOptions): Promise<string | undefined>
+  /** Suggestions from the configured Codex home's local model cache. */
+  listCodexModels(): Promise<CodexModel[]>
   /** Subfolders for autocomplete: of `partial` if it ends in /, else siblings starting with its last part. */
   listDirs(partial: string): Promise<string[]>
   /** The session's conversation (prompts and replies, no tool calls). Empty before its first prompt. */
