@@ -1,6 +1,9 @@
 import type { Api, Session, Status } from '../shared/types'
+import { protoApi } from './protoApi'
 
-export const api = (window as unknown as { api: Api }).api
+const realApi = (window as unknown as { api: Api }).api
+/** `npm run proto` swaps in a fake API: dummy sessions and terminals, nothing real is read, started or written. */
+export const api = import.meta.env.VITE_PROTO ? protoApi(realApi) : realApi
 
 export const statusColor: Record<Status, string> = {
   'In Progress': 'var(--status-in-progress)',

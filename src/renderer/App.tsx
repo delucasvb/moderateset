@@ -13,6 +13,7 @@ import { NewSessionDialog } from './NewSessionDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
 import { Tabs } from './Tabs'
+import { ReviewDesk } from './ReviewDesk'
 import { PanelIcon } from './icons'
 import { closeIn, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from './groups'
 import { loadSize, saveSize } from './resize'
@@ -71,6 +72,8 @@ export function App() {
   const [toast, setToast] = useState<{ title: string; detail?: string }>()
   const [settings, setSettings] = useState<Settings>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // Prototype: the session whose Review Desk is open on the right side (it takes the place of the right group).
+  const [deskFor, setDeskFor] = useState<string>()
   const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const shellCounter = useRef(0)
@@ -287,7 +290,8 @@ export function App() {
     if (restored) api.saveOpenTabs(JSON.parse(openTabs) as OpenTab[], activeTab)
   }, [restored, openTabs, activeTab])
 
-  const split = groups.length === 2
+  const desk = find(deskFor)
+  const split = groups.length === 2 || !!desk
   // Grid columns: left group, divider, right group.
   const col = (g: number) => (g === 1 ? 3 : 1)
   const centreRef = useRef<HTMLElement>(null)
@@ -499,7 +503,7 @@ export function App() {
         // Clicking into a group focuses it. (Not on focus events: terminals focus themselves as they start.)
         onPointerDown={(e) => focusGroup(groupAt(e.target), false)}
       >
-        {groups.map((g, gi) => (
+        {groups.map((g, gi) => (desk && gi === 1) ? null : (
           <div key={`bar${gi}`} className="tabbar" data-group={gi} style={{ gridColumn: col(gi) }}>
             {!listOpen && gi === 0 && (
               <button type="button" className="icon-btn show-list" onClick={() => setListOpen(true)} aria-label="Show sessions" title="Show sessions (⌘B)">
@@ -548,7 +552,7 @@ export function App() {
                 column={col(gi)}
                 session={s}
                 space={sp}
-                visible={id === shown(gi)}
+                visible={id === shown(gi) && !(desk && gi === 1)}
                 font={settings.terminalFont}
                 fontSize={settings.terminalFontSize}
                 onPlay={() => play(id)}
@@ -565,7 +569,20 @@ export function App() {
               />
             )
           })}
-        {!activeTab && (
+        {desk && (
+          <ReviewDesk
+            session={desk}
+            onClose={() => setDeskFor(undefined)}
+            onSend={(prompt) => {
+              // Types into the session on the left. Prototype mode only: its terminals are fake.
+              if (!import.meta.env.VITE_PROTO) return
+              if (!isRunning(desk.id)) play(desk.id)
+              const term = spaces[desk.id]?.term ?? desk.id
+              setTimeout(() => api.pty.write(term, prompt + '\r'), 300) // after a new tab shows its screen
+            }}
+          />
+        )}
+        {!activeTab && !(desk && focusedGroup === 1) && (
           <div className="pane-empty" data-group={focusedGroup} style={{ gridColumn: col(focusedGroup) }}>
             <NotOpen session={selected} onPlay={() => selected && play(selected.id)} />
           </div>
@@ -579,6 +596,12 @@ export function App() {
           onChange={(p) => selected && patch(selected.id, p)}
           onPlay={() => selected && play(selected.id)}
           onCopy={() => selected && copy(selected.id)}
+          // Prototype mode only, so the real app never offers it.
+          onReview={!import.meta.env.VITE_PROTO ? undefined : () => {
+            if (!selected) return
+            setDeskFor(selected.id)
+            setDetailsOpen(false) // the Desk needs the room, as a split does
+          }}
           onHide={() => setDetailsOpen(false)}
         />
       )}

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
-import { homedir } from 'node:os'
+import { mkdtempSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defaultSettings, setupIpc } from './ipc'
 import { basename } from 'node:path'
@@ -9,6 +10,11 @@ import type { Command, QuickStart } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 
 let win: BrowserWindow | undefined
+
+// `npm run proto`: a clickable prototype. No history, terminals, snitcher or settings; the renderer fakes them.
+// The app keeps its own data (window sizes, local storage) in a temp folder, away from the real one.
+const PROTO = !!process.env.VITE_PROTO
+if (PROTO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'moderateset-proto-')))
 /** Set once IPC is up: stop processes, save edits, exit. Safe to call twice. */
 let shutdown = () => app.exit(0)
 
@@ -104,7 +110,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 900,
     minHeight: 500,
-    title: 'Moderateset',
+    title: PROTO ? 'Moderateset (prototype)' : 'Moderateset',
     backgroundColor: '#141413',
     // Our own top row is the title bar: tabs sit next to the window buttons, centred in its 44 px.
     titleBarStyle: 'hiddenInset',
@@ -161,6 +167,11 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(async () => {
+  if (PROTO) {
+    buildMenu()
+    createWindow()
+    return
+  }
   const userData = app.getPath('userData')
   // The menu lists the quick starts, so it's rebuilt whenever settings change.
   const ipc = await setupIpc(join(userData, 'settings.json'), defaultSettings(homedir(), userData), () => win, (s) => {

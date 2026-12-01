@@ -6,6 +6,7 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "proto": "VITE_PROTO=1 electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
