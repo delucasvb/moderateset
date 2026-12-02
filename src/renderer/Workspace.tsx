@@ -35,8 +35,8 @@ interface Props {
   /** Terminal with its find bar open, if any. */
   find?: string
   onCloseFind: () => void
-  /** Wraps the Claude Code terminal, e.g. in the Review Desk of a session under review. */
-  wrap?: (terminal: ReactNode) => ReactNode
+  /** Shown above the Claude Code terminal: the Review Desk of a session under review. */
+  desk?: ReactNode
 }
 
 /** Claude Code on top; below it a resizable, collapsible panel with one sub-tab per shell (just its bar until one opens). */
@@ -51,7 +51,13 @@ export function Workspace(p: Props) {
       <div className="claude-area">
         {claude ? (
           <>
-            {(p.wrap ?? ((t) => t))(<TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} claude />)}
+            {/* The Desk takes the first slot, also when empty: the terminal stays in place and never remounts. */}
+            <div className="review-split">
+              {p.desk ?? null}
+              <div className="desk-term">
+                <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} claude />
+              </div>
+            </div>
             {p.find === p.space.term && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}
           </>
         ) : (

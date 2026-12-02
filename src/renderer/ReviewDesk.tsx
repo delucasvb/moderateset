@@ -1,6 +1,6 @@
 // Review Desk: the tab of a session under review. The review on top, the session's Claude Code terminal below.
 // See SPEC.md → Review Desk.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReviewAxis, ReviewComment, ReviewDecision, ReviewSetup, ReviewView, Session, Severity } from '../shared/types'
 import { reviewCommand } from '../shared/review'
 import { api } from './format'
@@ -45,8 +45,7 @@ interface Props {
   session: Session
   /** Base, model and effort, for the round and full-review commands. */
   setup: ReviewSetup
-  /** Its Claude Code terminal, shown below the Desk (or alone, before the first review is written). */
-  terminal: ReactNode
+  /** Its Claude Code terminal id. The terminal itself is the Workspace's, below the Desk. */
   term: string
   /** Type text into a terminal; `submit` also presses Enter. */
   type: (termId: string, text: string, submit: boolean) => void
@@ -56,7 +55,7 @@ interface Props {
   onClose: () => void
 }
 
-export function ReviewDesk({ session, setup, terminal, term, type, lastOutput, onClose }: Props) {
+export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: Props) {
   const [view, setView] = useState<ReviewView>()
   // Bumped on every change of review.json: ends a running round.
   const [version, setVersion] = useState(0)
@@ -313,66 +312,62 @@ export function ReviewDesk({ session, setup, terminal, term, type, lastOutput, o
   }
 
   return (
-    <div className={'review-split' + (r ? ' has-review' : '')}>
-      {/* Always mounted, in the same place: the terminal below must never remount. */}
-      <section className="desk" hidden={!r} aria-label="Review Desk">
-        <div className="desk-head">
-          <label className="desk-next">
-            <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} />
-            Next comment after a decision
-          </label>
-          <button type="button" className="desk-btn" onClick={() => setAdding({ file: null, line: null, text: '' })} title="Or click a line number to comment on that line">
-            + Comment
-          </button>
+    <section className="desk" hidden={!r} aria-label="Review Desk">
+      <div className="desk-head">
+        <label className="desk-next">
+          <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} />
+          Next comment after a decision
+        </label>
+        <button type="button" className="desk-btn" onClick={() => setAdding({ file: null, line: null, text: '' })} title="Or click a line number to comment on that line">
+          + Comment
+        </button>
+        <span className="spacer" />
+        <button type="button" className="desk-btn" disabled={at <= 0} onClick={() => setCurId(list[at - 1].id)}>←</button>
+        <span className="desk-pos">{list.length ? `${at + 1} / ${list.length}` : '0 / 0'}</span>
+        <button type="button" className="desk-btn" disabled={at >= list.length - 1} onClick={() => setCurId(list[at + 1].id)}>→</button>
+        <button type="button" className="desk-btn" disabled={busy} onClick={onClose} title="Hide the Review Desk. The review files stay in the folder.">
+          Close review
+        </button>
+      </div>
+      {busy && (
+        <div className="desk-banner" role="status">
+          <span className="desk-spin" aria-hidden />
+          {phase === 'waiting'
+            ? 'Waiting for Claude to fix the comments…'
+            : full
+              ? 'Full review: the reviewer checks the whole branch again…'
+              : `Round ${(r?.round ?? 1) + 1}: the reviewer checks the new commits…`}
           <span className="spacer" />
-          <button type="button" className="desk-btn" disabled={at <= 0} onClick={() => setCurId(list[at - 1].id)}>←</button>
-          <span className="desk-pos">{list.length ? `${at + 1} / ${list.length}` : '0 / 0'}</span>
-          <button type="button" className="desk-btn" disabled={at >= list.length - 1} onClick={() => setCurId(list[at + 1].id)}>→</button>
-          <button type="button" className="desk-btn" disabled={busy} onClick={onClose} title="Hide the Review Desk. The review files stay in the folder.">
-            Close review
+          <button type="button" className="desk-link" onClick={() => setPhase('review')} title="Stop waiting. Nothing is sent or stopped.">
+            Stop waiting
           </button>
         </div>
-        {busy && (
-          <div className="desk-banner" role="status">
-            <span className="desk-spin" aria-hidden />
-            {phase === 'waiting'
-              ? 'Waiting for Claude to fix the comments…'
-              : full
-                ? 'Full review: the reviewer checks the whole branch again…'
-                : `Round ${(r?.round ?? 1) + 1}: the reviewer checks the new commits…`}
-            <span className="spacer" />
-            <button type="button" className="desk-link" onClick={() => setPhase('review')} title="Stop waiting. Nothing is sent or stopped.">
-              Stop waiting
-            </button>
-          </div>
-        )}
-        {error && <div className="desk-banner error" role="alert">{error}</div>}
-        <div className="desk-file mono">
-          {adding && !adding.file ? 'New general comment' : current ? (current.file ?? 'General comment') : ''}
-          <span className="desk-round">Round {r?.round ?? 1} · head {r?.sha.slice(0, 8)}</span>
-        </div>
-        <div className="desk-code">{code()}</div>
-        <div className="desk-foot">
-          <button type="button" className="desk-btn big" disabled={busy} onClick={fullReview} title="Review the whole branch again, not only the new commits. Use it before you merge.">
-            Full review
-          </button>
-          <span className="spacer" />
-          <button
-            type="button"
-            className="desk-btn primary big"
-            disabled={!toSend.length || busy}
-            onClick={handBack}
-            title={
-              toSend.length
-                ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to Claude to fix. Then the review subagents check the fixes.`
-                : 'Confirm a comment first'
-            }
-          >
-            Hand back to agent ▸
-          </button>
-        </div>
-      </section>
-      <div className="desk-term">{terminal}</div>
-    </div>
+      )}
+      {error && <div className="desk-banner error" role="alert">{error}</div>}
+      <div className="desk-file mono">
+        {adding && !adding.file ? 'New general comment' : current ? (current.file ?? 'General comment') : ''}
+        <span className="desk-round">Round {r?.round ?? 1} · head {r?.sha.slice(0, 8)}</span>
+      </div>
+      <div className="desk-code">{code()}</div>
+      <div className="desk-foot">
+        <button type="button" className="desk-btn big" disabled={busy} onClick={fullReview} title="Review the whole branch again, not only the new commits. Use it before you merge.">
+          Full review
+        </button>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="desk-btn primary big"
+          disabled={!toSend.length || busy}
+          onClick={handBack}
+          title={
+            toSend.length
+              ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to Claude to fix. Then the review subagents check the fixes.`
+              : 'Confirm a comment first'
+          }
+        >
+          Hand back to agent ▸
+        </button>
+      </div>
+    </section>
   )
 }

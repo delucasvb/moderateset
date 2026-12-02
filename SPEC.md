@@ -209,7 +209,7 @@ Review an agent's work in its own session, decide per comment, and hand the kept
 
 - Review against: a branch, commit, MR number or MR link. Prefilled with the target branch of the current branch's MR (`glab mr view`), else the remote's default branch (`origin/HEAD`)
 - A warning when files are not committed: the review sees commits only
-- Model and effort (also when continuing, for the next rounds): one choice for all review subagents. "As the session" leaves them unset. The last choice is remembered
+- Model and effort (new reviews only; continuing keeps those of the review): one choice for all review subagents. "As the session" leaves them unset. The last choice is remembered
 
 Start review sets `review` on the session and types `/review-mr <base> --no-server [--model <m>] [--effort <e>]` into its Claude Code (resumed first if needed). Close review (on the Desk) clears `review`; the files stay.
 

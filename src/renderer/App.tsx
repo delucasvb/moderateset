@@ -608,20 +608,10 @@ export function App() {
                 onCloseShell={(t) => closeShell(id, t)}
                 find={findTerm}
                 onCloseFind={closeFind}
-                wrap={
-                  s.review
-                    ? (terminal) => (
-                        <ReviewDesk
-                          session={s}
-                          setup={s.review!}
-                          terminal={terminal}
-                          term={sp.term}
-                          type={typeInto}
-                          lastOutput={lastOutputOf}
-                          onClose={() => void api.review.stop(id)}
-                        />
-                      )
-                    : undefined
+                desk={
+                  s.review && (
+                    <ReviewDesk session={s} setup={s.review} term={sp.term} type={typeInto} lastOutput={lastOutputOf} onClose={() => void api.review.stop(id)} />
+                  )
                 }
                 onTogglePanel={() => {
                   const open = !sp.panelOpen
