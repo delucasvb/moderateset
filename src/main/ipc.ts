@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
@@ -9,10 +9,14 @@ import { readCodexTranscript, scanCodexHistory, watchCodexHistory } from './hist
 import { listSlashCommands } from './commands'
 import { listCodexModels } from './codexModels'
 import { cleanCodexOptions } from '../shared/codex'
-import { closePty, followSession, isRunning, openPty, resizePty, SHELL_TERM, writePty } from './pty'
+import { shellFolder } from './worktree'
+import { closePty, followSession, isRunning, openPty, openSealedPty, resizePty, sealedRunning, SHELL_TERM, writePty } from './pty'
+import { setupSnitcher } from './snitcher'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
-import { STATUSES, type CodexOptions, type HistoryInfo, type Session, type SessionAction, type Settings } from '../shared/types'
+import { cleanDecision, clearReview, ownComment, readReview, REVIEW_FILE, reviewDefaults, saveState } from './review'
+import { cleanSetup } from '../shared/review'
+import { STATUSES, type CodexOptions, type HistoryInfo, type Provider, type ReviewState, type ReviewView, type Session, type SessionAction, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
 
@@ -47,7 +51,10 @@ export async function setupIpc(
   const fresh = new Map<string, NewSession>()
   const list = (): Session[] => {
     for (const h of history) fresh.delete(h.id) // history arrived
-    return merge(history, meta, existsSync, [...fresh.values()])
+    return merge(history, meta, existsSync, [...fresh.values()]).map((s) => {
+      const w = s.cwd && shellFolder(s.cwd, s.lastCwd)
+      return w && w !== s.cwd ? { ...s, worktree: w } : s
+    })
   }
   const push = () => send('sessions:changed', list())
 
@@ -117,6 +124,15 @@ export async function setupIpc(
     savingSettings = savingSettings.then(() => writeJsonAtomic(settingsFile, next)).catch((e) => console.error('saving settings failed', e))
     return savingSettings
   }
+  const snitcher = setupSnitcher({
+    settings: () => settings,
+    save: (patch) => {
+      settings = { ...settings, ...patch }
+      void saveSettings()
+    },
+    win,
+    sealedRunning,
+  })
   ipcMain.handle('settings:get', () => settings)
   ipcMain.handle('settings:set', async (_e, patch: unknown) => {
     const next = patchSettings(settings, patch, defaults, claudeDir)
@@ -198,6 +214,7 @@ export async function setupIpc(
       { label: 'Open to the Side', enabled: canStart && !running, click: act('side') },
       { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
       { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint('Cmd+T') },
+      { label: s.review ? 'Review Again…' : 'Review…', enabled: canResume, click: act('review') },
       { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },
       { type: 'separator' },
       { type: 'header', label: 'Status' },
@@ -250,7 +267,7 @@ export async function setupIpc(
   /** Like resumable, but also a new session without history yet. */
   const startable = (id: unknown) => {
     const h = resumable(id)
-    if (h) return { id: h.id, cwd: h.cwd, isNew: false }
+    if (h) return { id: h.id, cwd: h.cwd, lastCwd: h.lastCwd, isNew: false }
     const n = typeof id === 'string' ? fresh.get(latest(id)) : undefined
     return n && existsSync(n.cwd) ? { id: n.id, cwd: n.cwd, isNew: true } : undefined
   }
@@ -259,23 +276,138 @@ export async function setupIpc(
   const pendingStarts = new Map<string, { prompt?: string; codex?: CodexOptions }>()
   ipcMain.handle('codex:models', () => listCodexModels(settings.codexHistoryDir))
 
-  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown, codexIn: unknown) => {
-    const provider = providerIn ?? settings.defaultProvider
-    if (provider !== 'claude' && provider !== 'codex') return undefined
-    const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
-    if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
-    const prompt = typeof promptIn === 'string' ? promptIn.trim() : ''
+  /** A new session in an existing folder, started by its terminal (with the opening prompt, if any). Only Claude Code is sealed. */
+  function createSession(cwd: string, prompt: string, provider: Provider, codex: CodexOptions | undefined, sealed: boolean): string {
     const n: NewSession = { id: `${provider === 'codex' ? 'codex:' : ''}${randomUUID()}`, provider, cwd: resolve(cwd), createdAt: new Date().toISOString() }
     if (prompt) {
       n.firstPrompt = prompt.replace(/\s+/g, ' ').slice(0, 500) // same shape as the history reader's
     }
-    pendingStarts.set(n.id, { prompt: prompt || undefined, codex: provider === 'codex' ? cleanCodexOptions(codexIn) : undefined })
+    pendingStarts.set(n.id, { prompt: prompt || undefined, codex })
     fresh.set(n.id, n)
-    meta[n.id] = { ...meta[n.id], status: 'In Progress' } // new work; existing sessions default to Parked
+    meta[n.id] = { ...meta[n.id], status: 'In Progress', ...(sealed && provider === 'claude' && { sealed: true }) } // new work; existing sessions default to Parked
     scheduleSave()
     push()
     return n.id
+  }
+  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown, codexIn: unknown, sealed: unknown) => {
+    const provider = providerIn ?? settings.defaultProvider
+    if (provider !== 'claude' && provider !== 'codex') return undefined
+    const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
+    if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
+    const codex = provider === 'codex' ? cleanCodexOptions(codexIn) : undefined
+    return createSession(cwd, typeof promptIn === 'string' ? promptIn.trim() : '', provider, codex, sealed === true)
   })
+
+  // Review Desk (SPEC.md → Review Desk). A session under review runs the review-mr skill on its own work.
+  // Its review files are in the folder its Claude Code started in; the renderer only names the session.
+  const reviewDir = (sessionId: unknown) => {
+    const h = startable(sessionId)
+    return h && meta[h.id]?.review ? h.cwd : undefined
+  }
+  ipcMain.handle('review:defaults', (_e, sessionId: unknown) => {
+    const h = startable(sessionId)
+    return h ? reviewDefaults(h.cwd) : undefined
+  })
+  ipcMain.handle('review:start', async (_e, sessionId: unknown, setup: unknown, fresh: unknown) => {
+    const h = startable(sessionId)
+    const s = cleanSetup(setup)
+    if (!h || !s) return false
+    if (fresh === true) {
+      try {
+        await clearReview(h.cwd)
+      } catch (e) {
+        console.error('clearing the earlier review failed', e)
+        return false
+      }
+    }
+    const started = fresh === true ? Date.now() : meta[h.id]?.review?.started
+    meta[h.id] = { ...meta[h.id], review: { ...s, ...(started && { started }) } }
+    scheduleSave()
+    push()
+    return true
+  })
+  ipcMain.handle('review:stop', (_e, sessionId: unknown) => {
+    const h = startable(sessionId)
+    if (!h || !meta[h.id]?.review) return
+    delete meta[h.id].review
+    scheduleSave()
+    push()
+  })
+  // ponytail: one watcher per review folder, for the app's lifetime; a handful of reviews at most.
+  const reviewWatchers = new Map<string, FSWatcher>()
+  const watchReview = (reviewId: string, dir: string) => {
+    if (reviewWatchers.has(dir)) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    try {
+      const w = watch(dir, (_ev, name) => {
+        if (name !== REVIEW_FILE) return
+        clearTimeout(t)
+        t = setTimeout(() => send('review:changed', reviewId), 300) // the skill may write it in more than one go
+      })
+      // Without a listener, a watcher error (folder gone, too many open files) is uncaught and kills the main process.
+      w.on('error', (e) => {
+        console.error('watching', dir, 'failed', e)
+        w.close()
+        reviewWatchers.delete(dir)
+      })
+      reviewWatchers.set(dir, w)
+    } catch (e) {
+      console.error('watching', dir, 'failed', e)
+    }
+  }
+  // Writes per folder run one after the other, so a fast click can't overtake a slower one.
+  const reviewWrites = new Map<string, Promise<unknown>>()
+  const changeReview = (reviewId: unknown, f: (v: ReviewView & { state: ReviewState }) => boolean): Promise<ReviewView | undefined> => {
+    const dir = reviewDir(reviewId)
+    if (!dir) return Promise.resolve(undefined)
+    const next = (reviewWrites.get(dir) ?? Promise.resolve()).then(async () => {
+      const v = await readReview(dir)
+      if (!v.review || !f(v)) return v
+      await saveState(dir, v.review, v.state)
+      return v
+    })
+    reviewWrites.set(dir, next.catch(() => undefined))
+    return next.catch((e) => {
+      console.error('saving the review state failed', e)
+      return undefined
+    })
+  }
+  const known = (v: ReviewView, id: unknown): id is string =>
+    typeof id === 'string' && [...(v.review?.comments ?? []), ...v.state.mine].some((c) => c.id === id)
+  ipcMain.handle('review:get', async (_e, reviewId: unknown) => {
+    const dir = reviewDir(reviewId)
+    if (!dir || typeof reviewId !== 'string') return undefined
+    watchReview(reviewId, dir)
+    return readReview(dir)
+  })
+  ipcMain.handle('review:decide', (_e, reviewId: unknown, commentId: unknown, decision: unknown) =>
+    changeReview(reviewId, (v) => {
+      if (!known(v, commentId)) return false
+      const d = decision === null ? undefined : cleanDecision(decision)
+      if (decision !== null && !d) return false
+      if (d) v.state.decisions[commentId] = d
+      else delete v.state.decisions[commentId]
+      return true
+    }),
+  )
+  ipcMain.handle('review:addComment', (_e, reviewId: unknown, file: unknown, lineNo: unknown, body: unknown) =>
+    changeReview(reviewId, (v) => {
+      if (typeof body !== 'string' || !body.trim()) return false
+      const path = typeof file === 'string' && file in v.review!.sources ? file : null
+      const c = ownComment(path, typeof lineNo === 'number' ? lineNo : null, body.trim())
+      v.state.mine.push(c)
+      v.state.decisions[c.id] = { status: 'confirmed' }
+      return true
+    }),
+  )
+  ipcMain.handle('review:removeComment', (_e, reviewId: unknown, commentId: unknown) =>
+    changeReview(reviewId, (v) => {
+      if (typeof commentId !== 'string' || !v.state.mine.some((c) => c.id === commentId)) return false
+      v.state.mine = v.state.mine.filter((c) => c.id !== commentId)
+      delete v.state.decisions[commentId]
+      return true
+    }),
+  )
   const num = (n: unknown) => (typeof n === 'number' && isFinite(n) ? n : 0)
 
   // Folder autocomplete for the new-session dialog: subfolders of the typed path that start with its last part.
@@ -300,11 +432,17 @@ export async function setupIpc(
     if (!h) return false
     const kind = shell ? 'shell' : h.isNew ? 'new' : 'resume'
     const options = kind === 'new' ? pendingStarts.get(h.id) : undefined
+    const cwd = kind === 'shell' ? shellFolder(h.cwd, h.lastCwd) : h.cwd
+    const size = [Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24] as const
+    const on = { data: (sid: string, data: string) => send('pty:data', sid, data), exit: (sid: string, code: number) => send('pty:exit', sid, code) }
+    // Shells always run on the Mac; only Claude Code is sealed.
+    if (kind !== 'shell' && meta[h.id]?.sealed && !h.id.startsWith('codex:')) {
+      pendingStarts.delete(h.id)
+      void openSealedPty(termId, h.id, kind, cwd, ...size, on, options?.prompt, snitcher.ready)
+      return true
+    }
     try {
-      const opened = openPty(termId, h.id, kind, h.cwd, Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24, {
-        data: (sid, data) => send('pty:data', sid, data),
-        exit: (sid, code) => send('pty:exit', sid, code),
-      }, options?.prompt, settings.codexCommand, options?.codex)
+      const opened = openPty(termId, h.id, kind, cwd, ...size, on, options?.prompt, settings.codexCommand, options?.codex)
       if (opened && !shell) pendingStarts.delete(h.id)
       return opened
     } catch (e) {
@@ -347,7 +485,7 @@ export async function setupIpc(
   ipcMain.handle('copy:resume', async (_e, id: unknown) => {
     const h = resumable(id)
     if (!h || isRunning(h.id)) return undefined
-    const cmd = resumeCommand(h.cwd, h.id, settings.codexCommand)
+    const cmd = resumeCommand(h.cwd, h.id, settings.codexCommand, meta[h.id]?.sealed === true)
     await clipboard.writeText(cmd)
     return cmd
   })
@@ -357,7 +495,10 @@ export async function setupIpc(
     dropUnstarted: () => dropUnstarted([...fresh.keys()]),
     /** Write pending edits now. Call before quitting. */
     flush: () => Promise.all([flush(), savingSettings]),
-    stopWatching: () => stopWatching(),
+    stopWatching: () => {
+      stopWatching()
+      reviewWatchers.forEach((w) => w.close())
+    },
   }
 }
 
@@ -373,4 +514,5 @@ export const defaultSettings = (home: string, userData: string): Settings => ({
   askDoneOnClose: true,
   quickStarts: [],
   openTabs: [],
+  sealedByDefault: true,
 })

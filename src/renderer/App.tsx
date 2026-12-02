@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { CodexOptions, Command, Meta, OpenTab, Provider, QuickStart, Session, Settings } from '../shared/types'
+import type { CodexOptions, Command, Meta, OpenTab, Provider, QuickStart, ReviewSetup, Session, Settings } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 import { QuickStartDialog } from './QuickStartDialog'
+import { CommandPalette } from './CommandPalette'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
 import { api, cannotCopy, cannotResume, title } from './format'
@@ -12,12 +13,29 @@ import { NewSessionDialog } from './NewSessionDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
 import { Tabs } from './Tabs'
+import { ReviewDesk } from './ReviewDesk'
+import { ReviewDialog } from './ReviewDialog'
+import { reviewCommand } from '../shared/review'
+import { PanelIcon } from './icons'
 import { closeIn, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from './groups'
 import { loadSize, saveSize } from './resize'
 
 const SPLIT_LEFT = 'splitLeft'
 
 const isShell = (termId: string) => termId.includes(':shell:')
+
+/** Call `then` once a just-started Claude Code is ready: it printed something, then nothing for 2 s. Gives up after a minute. */
+function whenStarted(termId: string, lastOutput: (id: string) => number, then: () => void) {
+  const started = Date.now()
+  const t = setInterval(() => {
+    const last = lastOutput(termId)
+    if (Date.now() - started > 60_000) clearInterval(t)
+    else if (last > started && Date.now() - last > 2000) {
+      clearInterval(t)
+      then()
+    }
+  }, 500)
+}
 
 /** Maps a session id to the newest id of its conversation (see Session.continuedFrom). */
 function newestIds(sessions: Session[]): (id: string) => string {
@@ -75,6 +93,7 @@ export function App() {
     })
   }, [])
   const [detailsOpen, setDetailsOpen] = useState(true)
+  const [listOpen, setListOpen] = useState(true)
   const [toast, setToast] = useState<{ title: string; detail?: string }>()
   const [settings, setSettings] = useState<Settings>()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -326,9 +345,9 @@ export function App() {
     const i = sp.activeShell ? sp.shells.indexOf(sp.activeShell) : -1
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
-  /** Start a fresh session in a new tab. False if the folder doesn't exist. */
-  const startSession = async (folder: string, prompt: string, provider: Provider = 'claude', codex?: CodexOptions) => {
-    const id = await api.newSession(folder, prompt, provider, codex)
+  /** Start a fresh session in a new tab. False if the folder doesn't exist. Only Claude Code is sealed. */
+  const startSession = async (folder: string, prompt: string, provider: Provider = 'claude', codex: CodexOptions | undefined, sealed: boolean) => {
+    const id = await api.newSession(folder, prompt, provider, codex, sealed && provider === 'claude')
     if (!id) return false
     rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
@@ -343,6 +362,11 @@ export function App() {
   const [newOpen, setNewOpen] = useState(false)
   // Quick start whose values are being asked for.
   const [asking, setAsking] = useState<QuickStart>()
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const runQuickStart = (q: QuickStart) => {
+    if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
+    void startSession(q.folder, q.prompt, q.provider, q.codex, q.sealed ?? settings?.sealedByDefault ?? true).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+  }
   // Terminal whose find bar is open (Cmd+F with focus in a terminal).
   const [findTerm, setFindTerm] = useState<string>()
   // A find bar belongs to one terminal: switching sessions closes it.
@@ -361,7 +385,10 @@ export function App() {
     if (el?.closest('.find-bar')) return // the bar handles Cmd+F itself (selects its text)
     const termId = (el?.closest('[data-term-id]') as HTMLElement | null)?.dataset.termId
     if (termId && activeTab && (termId === spaces[activeTab]?.term || spaces[activeTab]?.shells.includes(termId))) setFindTerm(termId)
-    else searchRef.current?.select()
+    else {
+      setListOpen(true)
+      requestAnimationFrame(() => searchRef.current?.select()) // after the list shows
+    }
   }
   // Folders of existing sessions, most recently active first: suggestions in the new-session dialog.
   const recentFolders = [...new Set([...sessions].sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '')).flatMap((s) => (s.cwd ? [s.cwd] : [])))]
@@ -378,8 +405,10 @@ export function App() {
     nextTab: () => cycleTab(1),
     prevTab: () => cycleTab(-1),
     toggleDetails: () => setDetailsOpen((o) => !o),
+    toggleSessions: () => setListOpen((o) => !o),
     search: openFind,
     settings: () => setSettingsOpen(true),
+    palette: () => setPaletteOpen(true),
     newShell: () => selected && newShell(selected.id),
     // Like VS Code: with no shells yet, this opens one.
     toggleShells: () => {
@@ -412,14 +441,46 @@ export function App() {
     const i = activeTab ? ts.indexOf(activeTab) : -1
     select(ts[(i + step + ts.length) % ts.length])
   }
+  // Review Desk (SPEC.md → Review Desk). When each terminal last printed something: tells when Claude Code is done.
+  const lastOut = useRef(new Map<string, number>())
+  useEffect(() => api.pty.onData((id) => void lastOut.current.set(id, Date.now())), [])
+  const lastOutputOf = useCallback((id: string) => lastOut.current.get(id) ?? 0, [])
+  /** Type into a terminal as if typed; `submit` presses Enter a moment later (at once, Claude Code takes it as part of a paste). */
+  const typeInto = useCallback((termId: string, text: string, submit: boolean) => {
+    api.pty.write(termId, text)
+    if (submit) setTimeout(() => api.pty.write(termId, '\r'), 200)
+  }, [])
+  // The session whose Review dialog is open.
+  const [reviewFor, setReviewFor] = useState<Session>()
+  const askReview = (id: string) => {
+    const s = find(id)
+    if (!s || cannotResume(s)) return showToast('Cannot review this session', 'It needs its folder and at least one prompt.')
+    setReviewFor(s)
+  }
+  /**
+   * The session reviews its own work: its Claude Code runs /review-mr, whose subagents do the review.
+   * Not `fresh`: continue the review already in its folder; nothing is typed.
+   */
+  const startReview = async (id: string, setup: ReviewSetup, fresh: boolean) => {
+    if (!(await api.review.start(id, setup, fresh))) return showToast('Cannot start a review', 'The session needs its folder.')
+    setSessions(await api.listSessions())
+    const term = spaces[id]?.term ?? id
+    const command = reviewCommand(setup, 'start')
+    select(id)
+    if (isRunning(id)) {
+      if (fresh) typeInto(term, command, true)
+      return focusTerm(term)
+    }
+    play(id)
+    if (fresh) whenStarted(term, lastOutputOf, () => typeInto(term, command, true))
+  }
+
   // Re-subscribed each render so handlers see current state.
   useEffect(() => api.onCommand((c) => commands[c]?.()))
   useEffect(() =>
     api.onQuickStart((i) => {
       const q = settings?.quickStarts[i]
-      if (!q) return
-      if (placeholders(q.prompt).length) return setAsking(q) // asks for its values first
-      void startSession(q.folder, q.prompt, q.provider, q.codex).then((ok) => ok || showToast(`Folder not found for “${q.name}”`, q.folder))
+      if (q) runQuickStart(q)
     }),
   )
   useEffect(() =>
@@ -431,6 +492,7 @@ export function App() {
       else if (action === 'shell') newShell(id)
       else if (action === 'moveTab') moveTab(id)
       else if (action === 'closeTab') void close(id)
+      else if (action === 'review') askReview(id)
     }),
   )
   // Ctrl+Tab: next session tab, wrapping around. Capture phase, because a focused terminal would swallow it.
@@ -469,8 +531,10 @@ export function App() {
   })
 
   return (
-    <div className="app">
+    <div className={'app' + (listOpen ? '' : ' list-hidden')}>
       <SessionList
+        hidden={!listOpen}
+        onHide={() => setListOpen(false)}
         sessions={visible}
         total={sessions.length}
         historyDir={settings?.historyDir ?? ''}
@@ -484,7 +548,6 @@ export function App() {
         isRunning={isRunning}
         onSelect={select}
         onPlay={play}
-        onCopy={copy}
         onPin={(id) => patch(id, { pinned: !find(id)?.pinned })}
         onReorder={reorder}
         onNewSession={() => setNewOpen(true)}
@@ -502,6 +565,11 @@ export function App() {
       >
         {groups.map((g, gi) => (
           <div key={`bar${gi}`} className="tabbar" data-group={gi} style={{ gridColumn: col(gi) }}>
+            {!listOpen && gi === 0 && (
+              <button type="button" className="icon-btn show-list" onClick={() => setListOpen(true)} aria-label="Show sessions" title="Show sessions (⌘B)">
+                <PanelIcon left />
+              </button>
+            )}
             <Tabs
               tabs={g.tabs}
               find={find}
@@ -555,6 +623,11 @@ export function App() {
                 onCloseShell={(t) => closeShell(id, t)}
                 find={findTerm}
                 onCloseFind={closeFind}
+                desk={
+                  s.review && (
+                    <ReviewDesk session={s} setup={s.review} term={sp.term} type={typeInto} lastOutput={lastOutputOf} onClose={() => void api.review.stop(id)} />
+                  )
+                }
                 onTogglePanel={() => {
                   const open = !sp.panelOpen
                   updateSpace(id, (x) => ({ ...x, panelOpen: open }))
@@ -577,6 +650,7 @@ export function App() {
           onChange={(p) => selected && patch(selected.id, p)}
           onPlay={() => selected && play(selected.id)}
           onCopy={() => selected && copy(selected.id)}
+          onReview={selected ? () => askReview(selected.id) : undefined}
           onHide={() => setDetailsOpen(false)}
         />
       )}
@@ -584,19 +658,26 @@ export function App() {
         <NewSessionDialog
           initialFolder={lastFolder() ?? api.home}
           initialProvider={settings?.defaultProvider ?? 'claude'}
+          sealedByDefault={settings?.sealedByDefault ?? true}
           recentFolders={recentFolders}
           onStart={startSession}
-          onSaveQuickStart={(name, folder, prompt, provider, codex) =>
-            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt, provider, ...(codex && { codex }) }] })
+          onSaveQuickStart={(name, folder, prompt, provider, codex, sealed) =>
+            settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt, provider, ...(codex && { codex }), sealed }] })
           }
           onClose={() => setNewOpen(false)}
         />
+      )}
+      {reviewFor && (
+        <ReviewDialog key={reviewFor.id} session={reviewFor} onStart={(setup, fresh) => void startReview(reviewFor.id, setup, fresh)} onClose={() => setReviewFor(undefined)} />
+      )}
+      {paletteOpen && settings && (
+        <CommandPalette quickStarts={settings.quickStarts} onRun={runQuickStart} onManage={() => setSettingsOpen(true)} onClose={() => setPaletteOpen(false)} />
       )}
       {asking && (
         <QuickStartDialog
           key={asking.id}
           quickStart={asking}
-          onStart={(prompt) => startSession(asking.folder, prompt, asking.provider, asking.codex)}
+          onStart={(prompt) => startSession(asking.folder, prompt, asking.provider, asking.codex, asking.sealed ?? settings?.sealedByDefault ?? true)}
           onClose={() => setAsking(undefined)}
         />
       )}

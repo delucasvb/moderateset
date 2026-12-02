@@ -7,7 +7,7 @@ test('model and effort are optional Codex-only fields with native defaults', asy
   try {
     const { NewSessionDialog } = await import('../src/renderer/NewSessionDialog')
     const render = (initialProvider: 'codex' | 'claude') => renderToStaticMarkup(createElement(NewSessionDialog, {
-      initialProvider, initialFolder: '/repo', recentFolders: [], onStart: vi.fn(), onSaveQuickStart: vi.fn(), onClose: vi.fn(),
+      initialProvider, sealedByDefault: true, initialFolder: '/repo', recentFolders: [], onStart: vi.fn(), onSaveQuickStart: vi.fn(), onClose: vi.fn(),
     }))
     const codex = render('codex')
     expect(codex).toContain('<span>Model</span>')
@@ -16,5 +16,7 @@ test('model and effort are optional Codex-only fields with native defaults', asy
     expect(codex).toContain('<option value="" selected="">Codex default</option>')
     expect(render('claude')).not.toContain('<span>Model</span>')
     expect(render('claude')).not.toContain('<span>Effort</span>')
+    expect(render('claude')).toContain('Sealed with snitcher')
+    expect(codex).not.toContain('Sealed with snitcher')
   } finally { vi.unstubAllGlobals() }
 })

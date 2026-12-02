@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
-import { homedir } from 'node:os'
+import { mkdtempSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defaultSettings, setupIpc } from './ipc'
 import { basename } from 'node:path'
@@ -9,6 +10,11 @@ import type { Command, QuickStart } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 
 let win: BrowserWindow | undefined
+
+// `npm run proto`: a clickable prototype. No history, terminals, snitcher or settings; the renderer fakes them.
+// The app keeps its own data (window sizes, local storage) in a temp folder, away from the real one.
+const PROTO = !!process.env.VITE_PROTO
+if (PROTO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'moderateset-proto-')))
 /** Set once IPC is up: stop processes, save edits, exit. Safe to call twice. */
 let shutdown = () => app.exit(0)
 
@@ -64,7 +70,7 @@ function buildMenu() {
         { label: 'Quick Starts', submenu: quickStartItems(true) },
         { type: 'separator' },
         { label: 'Copy Resume Command', accelerator: 'Cmd+Shift+C', click: send('copy') },
-        { label: 'Pin / Unpin', accelerator: 'Cmd+P', click: send('pin') },
+        { label: 'Pin / Unpin', click: send('pin') },
         { type: 'separator' },
         { label: 'Close Tab or Shell', accelerator: 'Cmd+W', click: send('closeTab') },
         { label: 'Move Tab to Other Side', accelerator: 'Cmd+D', click: send('moveToOtherSide') },
@@ -83,6 +89,10 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Search', accelerator: 'Cmd+F', click: send('search') },
+        { label: 'Command Palette…', accelerator: 'Cmd+P', click: send('palette') },
+        // Same, as in VS Code; hidden, a menu item has one shortcut.
+        { label: 'Command Palette…', accelerator: 'Cmd+Shift+P', click: send('palette'), visible: false, acceleratorWorksWhenHidden: true },
+        { label: 'Toggle Sessions', accelerator: 'Cmd+B', click: send('toggleSessions') },
         { label: 'Toggle Details', accelerator: 'Cmd+I', click: send('toggleDetails') },
         { type: 'separator' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])),
@@ -100,7 +110,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 900,
     minHeight: 500,
-    title: 'Moderateset',
+    title: PROTO ? 'Moderateset (prototype)' : 'Moderateset',
     backgroundColor: '#141413',
     // Our own top row is the title bar: tabs sit next to the window buttons, centred in its 44 px.
     titleBarStyle: 'hiddenInset',
@@ -151,12 +161,22 @@ function createWindow(): void {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  // Renderer errors and crashes go to the app's own output too: otherwise a blank window is all you see.
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'error') console.error(`[renderer] ${e.message} (${e.sourceId}:${e.lineNumber})`)
+  })
+  win.webContents.on('render-process-gone', (_e, d) => console.error(`[renderer] gone: ${d.reason} (exit code ${d.exitCode})`))
 
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
 void app.whenReady().then(async () => {
+  if (PROTO) {
+    buildMenu()
+    createWindow()
+    return
+  }
   const userData = app.getPath('userData')
   // The menu lists the quick starts, so it's rebuilt whenever settings change.
   const ipc = await setupIpc(join(userData, 'settings.json'), defaultSettings(homedir(), userData), () => win, (s) => {

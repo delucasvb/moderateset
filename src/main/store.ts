@@ -5,6 +5,7 @@ import type { HistoryInfo, Meta, OpenTab, Provider, QuickStart, Session, Setting
 import { STATUSES } from '../shared/types'
 import { sortSessions } from '../shared/order'
 import { cleanCodexOptions } from '../shared/codex'
+import { cleanSetup } from '../shared/review'
 
 export type MetaMap = Record<string, Partial<Meta>>
 
@@ -65,13 +66,20 @@ export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: strin
     quickStarts: Array.isArray(o.quickStarts) ? o.quickStarts.flatMap(cleanQuickStart).slice(0, 30) : defaults.quickStarts,
     openTabs: cleanOpenTabs(o.openTabs),
     activeTab: typeof o.activeTab === 'string' ? o.activeTab : undefined,
+    sealedByDefault: typeof o.sealedByDefault === 'boolean' ? o.sealedByDefault : defaults.sealedByDefault,
+    ...(o.snitcherDir === null || (typeof o.snitcherDir === 'string' && isAbsolute(o.snitcherDir)) ? { snitcherDir: o.snitcherDir } : {}),
+    ...(typeof o.snitcherCheckedAt === 'string' ? { snitcherCheckedAt: o.snitcherCheckedAt } : {}),
+    ...(typeof o.snitcherInstalled === 'string' ? { snitcherInstalled: o.snitcherInstalled } : {}),
+    ...(typeof o.snitcherToken === 'string' ? { snitcherToken: o.snitcherToken } : {}),
+    ...(typeof o.snitcherTokenSavedAt === 'string' ? { snitcherTokenSavedAt: o.snitcherTokenSavedAt } : {}),
   }
 }
 
-/** Settings after a change from the dialog. Open tabs have their own channel, so a patch never touches them. */
+/** Settings after a change from the dialog. Open tabs and snitcher's state are kept by main, so a patch never touches them. */
 export function patchSettings(current: Settings, patch: unknown, defaults: Settings, readOnlyDir: string): Settings {
-  const { openTabs, activeTab } = current
-  return cleanSettings({ ...current, ...(patch && typeof patch === 'object' ? patch : {}), openTabs, activeTab }, defaults, readOnlyDir)
+  const { openTabs, activeTab, snitcherDir, snitcherCheckedAt, snitcherInstalled, snitcherToken, snitcherTokenSavedAt } = current
+  const kept = { openTabs, activeTab, snitcherDir, snitcherCheckedAt, snitcherInstalled, snitcherToken, snitcherTokenSavedAt }
+  return cleanSettings({ ...current, ...(patch && typeof patch === 'object' ? patch : {}), ...kept }, defaults, readOnlyDir)
 }
 
 export function cleanOpenTabs(t: unknown): OpenTab[] {
@@ -90,7 +98,8 @@ function cleanQuickStart(q: unknown): QuickStart[] {
   const folder = str('folder', 1000).trim()
   if (!folder.startsWith('/') && !folder.startsWith('~')) return []
   const codex = o.provider === 'codex' ? cleanCodexOptions(o.codex) : undefined
-  return [{ id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder, ...(o.provider === 'codex' && { provider: 'codex' as const }), ...(codex && { codex }) }]
+  const out: QuickStart = { id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder, ...(o.provider === 'codex' && { provider: 'codex' as const }), ...(codex && { codex }) }
+  return [typeof o.sealed === 'boolean' ? { ...out, sealed: o.sealed } : out]
 }
 
 /** Missing or unreadable file → defaults. Settings are easy to redo, so no backup. */
@@ -109,6 +118,9 @@ export function cleanPatch(p: unknown): Partial<Meta> {
   for (const k of ['name', 'description', 'notes'] as const) if (typeof o[k] === 'string') out[k] = o[k]
   if (STATUSES.includes(o.status as Meta['status'])) out.status = o.status as Meta['status']
   if (typeof o.pinned === 'boolean') out.pinned = o.pinned
+  if (typeof o.sealed === 'boolean') out.sealed = o.sealed
+  const review = o.review === undefined ? undefined : cleanSetup(o.review)
+  if (review) out.review = review
   if (typeof o.order === 'number' && isFinite(o.order)) out.order = o.order
   return out
 }

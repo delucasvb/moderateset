@@ -3,8 +3,8 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { providerName, STATUSES } from '../shared/types'
-import { ago, api, cannotCopy, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
-import { CloseIcon, CopyIcon, HandleIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
+import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
+import { CloseIcon, HandleIcon, LockIcon, PanelIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 
 const DONE_HEIGHT = 'doneHeight'
@@ -12,6 +12,9 @@ const DONE_HEIGHT = 'doneHeight'
 export type Filter = 'All' | Status
 
 interface Props {
+  /** Collapsed: kept mounted (scroll position, search field), just not shown. */
+  hidden: boolean
+  onHide: () => void
   sessions: Session[]
   /** Count before search and filter, to tell "no history" from "no match". */
   total: number
@@ -26,7 +29,6 @@ interface Props {
   isRunning: (id: string) => boolean
   onSelect: (id: string) => void
   onPlay: (id: string) => void
-  onCopy: (id: string) => void
   onPin: (id: string) => void
   /** New top-to-bottom order of one group. */
   onReorder: (ids: string[]) => void
@@ -64,7 +66,7 @@ export function SessionList({ searchRef, ...p }: Props) {
   )
 
   return (
-    <aside className="sidebar" ref={asideRef}>
+    <aside className="sidebar" ref={asideRef} hidden={p.hidden}>
       {/* Title-bar row: window buttons on the left, then search. */}
       <div className="sidebar-top">
         <label className="search">
@@ -95,6 +97,9 @@ export function SessionList({ searchRef, ...p }: Props) {
             </button>
           )}
         </label>
+        <button type="button" className="icon-btn" onClick={p.onHide} aria-label="Hide sessions" title="Hide sessions (⌘B)">
+          <PanelIcon left />
+        </button>
       </div>
       <div className="sidebar-head">
         <div className="chips">
@@ -182,8 +187,6 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: s.id, disabled: !canDrag })
   const running = p.isRunning(s.id)
   const blocked = cannotResume(s)
-  const noCopy = cannotCopy(s)
-  const copyTitle = noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')
   return (
     <div
       ref={setNodeRef}
@@ -213,15 +216,13 @@ function Row({ s, p, canDrag }: { s: Session; p: Omit<Props, 'searchRef'>; canDr
         </span>
         <span className="row-meta">
           <span className="dot" style={{ background: statusColor[s.status] }} />
+          {s.sealed && <span className="sealed" title="Sealed with snitcher"><LockIcon /></span>}
           <span onMouseEnter={tooltipIfTruncated}>{providerName(s.provider)} · {s.historyMissing ? 'history missing' : `${folderName(s.cwd)} · ${s.isNew ? 'new' : ago(s.lastActiveAt)}`}</span>
           {running && <span className="running">· running</span>}
         </span>
       </button>
       <button type="button" className="icon-btn" onClick={() => p.onPin(s.id)} aria-label={s.pinned ? 'Unpin session' : 'Pin session'} title={s.pinned ? 'Unpin' : 'Pin'}>
         <PinIcon on={s.pinned} />
-      </button>
-      <button type="button" className="icon-btn" onClick={() => p.onCopy(s.id)} disabled={running || !!noCopy} aria-label={copyTitle} title={copyTitle}>
-        <CopyIcon />
       </button>
       <button type="button" className="icon-btn play-btn" onClick={() => p.onPlay(s.id)} disabled={!!blocked || running} aria-label="Resume session" title={blocked ?? (running ? 'Already running' : 'Resume')}>
         <PlayIcon />

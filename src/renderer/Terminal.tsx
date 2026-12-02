@@ -139,6 +139,9 @@ export function TerminalView({ id, active, font, fontSize, provider, onWaiting }
         return true
       })
     }
+    // Claude Code (fullscreen) takes the mouse; it runs with clicks off (see pty.ts) and uses only the wheel.
+    // So a drag selects here, as Option-drag does, and Cmd+C copies it; the wheel still scrolls Claude Code's conversation.
+    if (provider === 'claude') el.addEventListener('mousedown', (e) => e.button === 0 && Object.defineProperty(e, 'altKey', { value: true }), true)
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       term.focus() // Copy and Paste act on the focused terminal

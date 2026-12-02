@@ -56,7 +56,7 @@ function joinText(blocks: { type?: string; text?: unknown }[]): string | undefin
 
 /** Parse one session file. Returns undefined for sessions without a typed prompt. */
 export function parseSession(id: string, text: string): HistoryInfo | undefined {
-  let cwd: string | undefined, gitBranch: string | undefined, firstPrompt: string | undefined, aiTitle: string | undefined
+  let cwd: string | undefined, lastCwd: string | undefined, gitBranch: string | undefined, firstPrompt: string | undefined, aiTitle: string | undefined
   let continuedIn: string | undefined
   let min = Infinity, max = -Infinity, prompts = 0
   const replies = new Set<string>()
@@ -78,6 +78,8 @@ export function parseSession(id: string, text: string): HistoryInfo | undefined 
     if (t > max) max = t
     // First cwd: the file lives under it, and `claude --resume` looks it up from there.
     cwd ??= o.cwd || undefined
+    // Last cwd: where Claude Code works now, e.g. a git worktree it moved into. Shells start there.
+    if (o.cwd) lastCwd = o.cwd
     if (typeof o.gitBranch === 'string') gitBranch = o.gitBranch
     if (o.type === 'user') {
       const typed = typedText(o)
@@ -102,6 +104,7 @@ export function parseSession(id: string, text: string): HistoryInfo | undefined 
     createdAt: new Date(min).toISOString(),
     lastActiveAt: new Date(max).toISOString(),
     messageCount: prompts + replies.size,
+    ...(lastCwd && lastCwd !== cwd && { lastCwd }),
     ...(continuedIn && { continuedIn }),
   }
 }

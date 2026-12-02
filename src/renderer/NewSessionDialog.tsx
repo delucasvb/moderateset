@@ -9,11 +9,13 @@ interface Props {
   /** Folder to start with, e.g. the last one used. */
   initialFolder: string
   initialProvider: Provider
+  /** Whether "Sealed" starts ticked (Claude Code only). */
+  sealedByDefault: boolean
   /** Folders of existing sessions, most recent first; suggested when they match what's typed. */
   recentFolders: string[]
-  onStart: (folder: string, prompt: string, provider: Provider, codex?: CodexOptions) => Promise<boolean>
-  /** Save the folder and prompt as a quick start under `name`. */
-  onSaveQuickStart: (name: string, folder: string, prompt: string, provider: Provider, codex?: CodexOptions) => void
+  onStart: (folder: string, prompt: string, provider: Provider, codex: CodexOptions | undefined, sealed: boolean) => Promise<boolean>
+  /** Save the folder, prompt, agent and sealed choice as a quick start under `name`. */
+  onSaveQuickStart: (name: string, folder: string, prompt: string, provider: Provider, codex: CodexOptions | undefined, sealed: boolean) => void
   onClose: () => void
 }
 
@@ -22,7 +24,7 @@ const suggestName = (folder: string, prompt: string) =>
   prompt.trim().split(/\s+/).slice(0, 4).join(' ').slice(0, 40) || folder.replace(/\/+$/, '').split('/').pop() || folder
 
 /** Agent, folder (with autocomplete) and optional opening prompt for a new session. */
-export function NewSessionDialog({ initialFolder, initialProvider, recentFolders, onStart, onSaveQuickStart, onClose }: Props) {
+export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefault, recentFolders, onStart, onSaveQuickStart, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const [folder, setFolder] = useState(tildify(initialFolder))
@@ -34,13 +36,14 @@ export function NewSessionDialog({ initialFolder, initialProvider, recentFolders
   const efforts = models.find((m) => m.id === codex.model?.trim())?.efforts ?? CODEX_EFFORTS
   const effort = codex.effort && efforts.includes(codex.effort) ? codex.effort : undefined
   const options = provider === 'codex' ? cleanCodexOptions({ model: codex.model, effort }) : undefined
+  const [sealed, setSealed] = useState(sealedByDefault)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [quickName, setQuickName] = useState<string>() // shown while naming a new quick start
   const [savedQuick, setSavedQuick] = useState(false)
   const saveQuick = () => {
     if (!quickName?.trim() || !folder.trim()) return
-    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, provider, options)
+    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, provider, options, sealed)
     setQuickName(undefined)
     setSavedQuick(true)
   }
@@ -57,7 +60,7 @@ export function NewSessionDialog({ initialFolder, initialProvider, recentFolders
   const start = async () => {
     if (!folder.trim() || busy) return
     setBusy(true)
-    const ok = await onStart(folder.trim(), prompt, provider, options)
+    const ok = await onStart(folder.trim(), prompt, provider, options, sealed)
     setBusy(false)
     if (ok) ref.current?.close()
     else setError('Folder not found')
@@ -138,6 +141,16 @@ export function NewSessionDialog({ initialFolder, initialProvider, recentFolders
             />
             <div className="hint">⌘↩ to start.{provider === 'claude' && ' / at the start suggests commands.'}</div>
           </div>
+          {/* ponytail: snitcher seals Claude Code only, for now. */}
+          {provider === 'claude' && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
+                <span>Sealed with snitcher</span>
+              </label>
+              <div className="hint">Claude Code runs in a podman container that sees only this folder and reaches only allowed hosts.</div>
+            </>
+          )}
           {quickName !== undefined && (
             <div className="field save-quick">
               <span>Quick start name</span>

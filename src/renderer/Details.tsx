@@ -9,10 +9,12 @@ interface Props {
   onChange: (patch: Partial<Meta>) => void
   onPlay: () => void
   onCopy: () => void
+  /** Open the Review dialog for this session. */
+  onReview?: () => void
   onHide: () => void
 }
 
-export function Details({ session: s, running, onChange, onPlay, onCopy, onHide }: Props) {
+export function Details({ session: s, running, onChange, onPlay, onCopy, onReview, onHide }: Props) {
   const blocked = s && cannotResume(s)
   const noCopy = s && cannotCopy(s)
   return (
@@ -48,7 +50,13 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
             <span>Notes</span>
             <textarea className="mono" rows={7} value={s.notes} placeholder="Where we are / still to ask" onChange={(e) => onChange({ notes: e.target.value })} />
           </label>
-          <div className="hint">Saved automatically</div>
+          {!s.historyMissing && s.provider === 'claude' && (
+            <label className="check">
+              <input type="checkbox" checked={!!s.sealed} onChange={(e) => onChange({ sealed: e.target.checked })} />
+              <span>Sealed with snitcher</span>
+            </label>
+          )}
+          <div className="hint">Saved automatically{s.historyMissing || s.provider !== 'claude' ? '' : '. Sealed applies from the next resume'}</div>
 
           <div className="facts">
             <div className="section">FROM {providerName(s.provider).toUpperCase()}</div>
@@ -66,6 +74,7 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
                     <span className="mono" title="Folder no longer exists">{tildify(s.cwd)}</span>
                   )}
                 </div>
+                {s.worktree && <div className="fact"><span>Worktree</span><span className="mono" title="Shells start here">{tildify(s.worktree)}</span></div>}
                 {s.gitBranch && <div className="fact"><span>Branch</span><span className="mono">{s.gitBranch}</span></div>}
                 <div className="fact"><span>Created</span><span>{day(s.createdAt)}</span></div>
                 {s.isNew ? (
@@ -87,6 +96,9 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onHide 
             <button type="button" className="btn-secondary" onClick={onCopy} disabled={running || !!noCopy} title={noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')}>
               Copy command
             </button>
+            {onReview && <button type="button" className="btn-secondary" onClick={onReview} title="Review this session's work with review subagents, in this session">
+              Review
+            </button>}
           </div>
         </div>
       )}

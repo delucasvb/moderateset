@@ -49,3 +49,8 @@ test('Claude hooks emit the app notification without changing the hook decision'
   const notice = execFileSync('/bin/sh', ['-c', hooks.Stop[0].hooks[0].command])
   expect(JSON.parse(notice.toString())).toEqual({ terminalSequence: '\x1b]9;moderateset:waiting\x07' })
 })
+
+test('a sealed session resumes through snitcher', () => {
+  expect(resumeCommand('/a', 'x', 'codex', true)).toBe("cd '/a' && ~/.local/bin/snitcher-claude --resume 'x'")
+  expect(resumeCommand('/a', 'codex:x', 'codex', true)).toBe("cd '/a' && codex --no-daemon resume 'x'")
+})

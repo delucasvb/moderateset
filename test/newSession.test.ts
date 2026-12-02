@@ -3,11 +3,12 @@ import { join } from 'node:path'
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { expect, test, vi } from 'vitest'
 import { defaultSettings, setupIpc } from '../src/main/ipc'
-import { openPty } from '../src/main/pty'
+import { openPty, openSealedPty } from '../src/main/pty'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() } }))
 vi.mock('../src/main/pty', () => ({
   SHELL_TERM: /^(.+):shell:\d+$/, openPty: vi.fn(() => true), followSession: vi.fn(), isRunning: vi.fn(() => false),
+  openSealedPty: vi.fn(), sealedRunning: vi.fn(() => false),
 }))
 
 test('IPC keeps Codex choices through a shell launch and a failed start, then consumes them once; defaults and Claude have no overrides', async () => {
@@ -39,6 +40,13 @@ test('IPC keeps Codex choices through a shell launch and a failed start, then co
     const claudeId = await invoke('session:new', dir, '', 'claude', { model: 'ignored', effort: 'ultra' })
     await invoke('pty:open', claudeId, 80, 24)
     expect(vi.mocked(openPty).mock.lastCall?.[9]).toBeUndefined()
+    // snitcher seals Claude Code only: a sealed Codex start runs unsealed.
+    const sealedCodex = await invoke('session:new', dir, '', 'codex', undefined, true)
+    await invoke('pty:open', sealedCodex, 80, 24)
+    expect(vi.mocked(openPty).mock.lastCall?.[1]).toBe(sealedCodex)
+    const sealedClaude = await invoke('session:new', dir, '', 'claude', undefined, true)
+    await invoke('pty:open', sealedClaude, 80, 24)
+    expect(vi.mocked(openSealedPty).mock.lastCall?.[1]).toBe(sealedClaude)
   } finally {
     ipc.stopWatching()
     await ipc.flush()

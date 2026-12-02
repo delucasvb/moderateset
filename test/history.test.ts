@@ -134,3 +134,9 @@ test('continued-in: the session Claude Code carries the conversation on in', () 
   expect(parseSession(ID1, [...base, marker('../x; rm -rf ~')].join('\n'))).not.toHaveProperty('continuedIn')
   expect(parseSession(ID1, [...base, marker(ID1)].join('\n'))).not.toHaveProperty('continuedIn')
 })
+
+test('lastCwd: only when Claude Code moved away from its first cwd', () => {
+  const at = (cwd: string, t: string) => JSON.stringify({ type: 'user', cwd, timestamp: `2026-10-01T09:0${t}:00.000Z`, message: { content: 'go' } })
+  expect(parseSession(ID1, [at('/r', '0'), at('/r/.claude/worktrees/x', '1')].join('\n'))).toMatchObject({ cwd: '/r', lastCwd: '/r/.claude/worktrees/x' })
+  expect(parseSession(ID1, [at('/r', '0'), at('/r/.claude/worktrees/x', '1'), at('/r', '2')].join('\n'))).not.toHaveProperty('lastCwd')
+})

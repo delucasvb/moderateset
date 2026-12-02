@@ -20,8 +20,14 @@ const codexNotifications = [
   'tui.notification_condition="always"',
 ].map((value) => ` -c ${shellQuote(value)}`).join('')
 
-/** The command prefix is trusted user configuration; prompt and id are always shell-quoted. */
-export function sessionCommand(id: string, isNew = false, prompt?: string, codexCommand = 'codex', terminalNotifications = false, codex?: CodexOptions): string {
+/** snitcher's launcher for Claude Code; install.sh always links it here. */
+export const SNITCHER_CLAUDE = '~/.local/bin/snitcher-claude'
+
+/**
+ * The command prefixes (`codexCommand`, `claudeBin`) are trusted configuration; prompt and id are always shell-quoted.
+ * `claudeBin` is snitcher's launcher for a sealed session.
+ */
+export function sessionCommand(id: string, isNew = false, prompt?: string, codexCommand = 'codex', terminalNotifications = false, codex?: CodexOptions, claudeBin = 'claude'): string {
   const opening = prompt ? ` -- ${shellQuote(prompt)}` : ''
   // A shared daemon uses its own originator, losing the new terminal's history identity.
   if (id.startsWith('codex:')) {
@@ -29,8 +35,9 @@ export function sessionCommand(id: string, isNew = false, prompt?: string, codex
     const effort = isNew && codex?.effort ? ` -c ${shellQuote(`model_reasoning_effort=${JSON.stringify(codex.effort)}`)}` : ''
     return `${codexCommand} --no-daemon${terminalNotifications ? codexNotifications : ''}${model}${effort}${isNew ? opening : ` resume ${shellQuote(id.slice(6))}`}`
   }
-  return `claude${terminalNotifications ? ` --settings ${claudeNotifications}` : ''} ${isNew ? '--session-id' : '--resume'} ${shellQuote(id)}${isNew ? opening : ''}`
+  return `${claudeBin}${terminalNotifications ? ` --settings ${claudeNotifications}` : ''} ${isNew ? '--session-id' : '--resume'} ${shellQuote(id)}${isNew ? opening : ''}`
 }
 
-export const resumeCommand = (cwd: string, id: string, codexCommand = 'codex'): string =>
-  `cd ${shellQuote(cwd)} && ${sessionCommand(id, false, undefined, codexCommand)}`
+/** Sealed only applies to Claude Code sessions. */
+export const resumeCommand = (cwd: string, id: string, codexCommand = 'codex', sealed = false): string =>
+  `cd ${shellQuote(cwd)} && ${sessionCommand(id, false, undefined, codexCommand, false, undefined, sealed ? SNITCHER_CLAUDE : 'claude')}`
