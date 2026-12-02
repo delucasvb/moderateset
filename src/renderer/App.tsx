@@ -458,14 +458,14 @@ export function App() {
     setReviewFor(s)
   }
   /**
-   * The session reviews its own work: its Claude Code runs /review-mr, whose subagents do the review.
+   * The session reviews its own work: its agent runs the review-mr skill, whose subagents do the review.
    * Not `fresh`: continue the review already in its folder; nothing is typed.
    */
   const startReview = async (id: string, setup: ReviewSetup, fresh: boolean) => {
     if (!(await api.review.start(id, setup, fresh))) return showToast('Cannot start a review', 'The session needs its folder.')
     setSessions(await api.listSessions())
     const term = spaces[id]?.term ?? id
-    const command = reviewCommand(setup, 'start')
+    const command = reviewCommand(setup, 'start', find(id)?.provider)
     select(id)
     if (isRunning(id)) {
       if (fresh) typeInto(term, command, true)

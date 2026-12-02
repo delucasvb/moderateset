@@ -1,19 +1,20 @@
-// Review Desk: the tab of a session under review. The review on top, the session's Claude Code terminal below.
+// Review Desk: the tab of a session under review. The review on top, the session's agent terminal (Claude Code or Codex) below.
 // See SPEC.md → Review Desk.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReviewAxis, ReviewComment, ReviewDecision, ReviewSetup, ReviewView, Session, Severity } from '../shared/types'
 import { reviewCommand } from '../shared/review'
+import { providerName } from '../shared/types'
 import { api } from './format'
 import { focusTerm } from './Terminal'
 
 type State = 'pending' | 'confirmed' | 'edited' | 'dismissed' | 'fixed'
-/** review: you decide; waiting: Claude fixes; reviewing: the review subagents run a round or a full review. */
+/** review: you decide; waiting: the agent fixes; reviewing: the review subagents run a round or a full review. */
 type Phase = 'review' | 'waiting' | 'reviewing'
 
 const AXIS_LABEL: Record<ReviewAxis, string> = { correctness: 'Correctness', standards: 'Standards', spec: 'Spec', you: 'You' }
 const SYM: Record<Severity, string> = { High: '!', Medium: '▲', Low: '•', Nit: '·' }
 const SEV_RANK: Record<Severity, number> = { High: 0, Medium: 1, Low: 2, Nit: 3 }
-/** Claude counts as done when it printed nothing this long (its spinner redraws while it works). */
+/** The agent counts as done when it printed nothing this long (its spinner redraws while it works). */
 const QUIET_MS = 5000
 
 const HAND_BACK =
@@ -45,7 +46,7 @@ interface Props {
   session: Session
   /** Base, model and effort, for the round and full-review commands. */
   setup: ReviewSetup
-  /** Its Claude Code terminal id. The terminal itself is the Workspace's, below the Desk. */
+  /** Its agent terminal id. The terminal itself is the Workspace's, below the Desk. */
   term: string
   /** Type text into a terminal; `submit` also presses Enter. */
   type: (termId: string, text: string, submit: boolean) => void
@@ -56,6 +57,7 @@ interface Props {
 }
 
 export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: Props) {
+  const agent = providerName(session.provider)
   const [view, setView] = useState<ReviewView>()
   // Bumped on every change of review.json: ends a running round.
   const [version, setVersion] = useState(0)
@@ -97,19 +99,19 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
   }
   // A round ends when the reviewer writes review.json again.
   if (phase === 'reviewing' && version > since) setPhase('review')
-  // Waiting: once Claude is quiet after the hand-back, the next round starts.
+  // Waiting: once the agent is quiet after the hand-back, the next round starts.
   useEffect(() => {
     if (phase !== 'waiting') return
     const t = setInterval(() => {
       const last = lastOutput(term)
       if (last <= handedBackAt.current || Date.now() - last < QUIET_MS) return
       setSince(version)
-      type(term, reviewCommand(setup, 'round'), true)
+      type(term, reviewCommand(setup, 'round', session.provider), true)
       setFull(false)
       setPhase('reviewing')
     }, 1000)
     return () => clearInterval(t)
-  }, [phase, version, lastOutput, type, term, setup])
+  }, [phase, version, lastOutput, type, term, setup, session.provider])
 
   const r = view?.review
   const st = view?.state
@@ -174,13 +176,13 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
   }
   const fullReview = () => {
     setSince(version)
-    type(term, reviewCommand(setup, 'full'), true)
+    type(term, reviewCommand(setup, 'full', session.provider), true)
     setFull(true)
     setPhase('reviewing')
   }
   // The reviewer subagent answers, not the session that wrote the code.
-  const askClaude = (c: ReviewComment) => {
-    type(term, `Ask the reviewer subagent (SendMessage) about ${c.id} (${c.file ? `${c.file}:${c.line}` : 'general'}): `, false)
+  const askAgent = (c: ReviewComment) => {
+    type(term, `Ask the reviewer subagent${session.provider === 'codex' ? '' : ' (SendMessage)'} about ${c.id} (${c.file ? `${c.file}:${c.line}` : 'general'}): `, false)
     focusTerm(term)
   }
 
@@ -238,7 +240,7 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
         {result?.kind === 'notfixed' && <div className="desk-result notfixed">✕ Not fixed in round {result.round}. Confirm to send it again, or dismiss it.</div>}
         {result?.kind === 'answered' && (
           <div className="desk-result answered">
-            <div>↩ Claude answered in round {result.round}:</div>
+            <div>↩ {agent} answered in round {result.round}:</div>
             <div className="desk-answer">{result.note}</div>
             <div>Dismiss to accept the answer, or confirm to send the comment again.</div>
           </div>
@@ -274,7 +276,7 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
                     <button type="button" className="desk-btn" onClick={() => decide(c.id, { status: 'dismissed' })}>Dismiss</button>
                     <button type="button" className="desk-btn" onClick={() => decide(c.id, null)} disabled={s === 'pending'}>Reset</button>
                     <span className="spacer" />
-                    <button type="button" className="desk-btn ask" onClick={() => askClaude(c)} title="Ask the reviewer subagent about this comment">Ask Claude</button>
+                    <button type="button" className="desk-btn ask" onClick={() => askAgent(c)} title="Ask the reviewer subagent about this comment">Ask {agent}</button>
                   </div>
                 )}
               </>
@@ -336,7 +338,7 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
         <div className="desk-banner" role="status">
           <span className="desk-spin" aria-hidden />
           {phase === 'waiting'
-            ? 'Waiting for Claude to fix the comments…'
+            ? `Waiting for ${agent} to fix the comments…`
             : full
               ? 'Full review: the reviewer checks the whole branch again…'
               : `Round ${(r?.round ?? 1) + 1}: the reviewer checks the new commits…`}
@@ -364,7 +366,7 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
           onClick={handBack}
           title={
             toSend.length
-              ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to Claude to fix. Then the review subagents check the fixes.`
+              ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to ${agent} to fix. Then the review subagents check the fixes.`
               : 'Confirm a comment first'
           }
         >

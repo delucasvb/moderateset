@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { cleanSetup } from '../shared/review'
-import { REVIEW_EFFORTS, REVIEW_MODELS, type ReviewDefaults, type ReviewSetup, type Session } from '../shared/types'
+import { CODEX_EFFORTS, REVIEW_EFFORTS, REVIEW_MODELS, type CodexModel, type ReviewDefaults, type ReviewSetup, type Session } from '../shared/types'
 import { ago, api, title } from './format'
 
 interface Props {
@@ -38,14 +38,20 @@ export function ReviewDialog({ session, onStart, onClose }: Props) {
   const goRef = useRef<HTMLButtonElement>(null)
   const [defaults, setDefaults] = useState<ReviewDefaults>()
   const [base, setBase] = useState('')
-  const [model, setModel] = useState<string>(session.review?.model ?? remembered('reviewModel'))
-  const [effort, setEffort] = useState<string>(session.review?.effort ?? remembered('reviewEffort'))
+  const codex = session.provider === 'codex'
+  // Remembered per agent: their models and efforts differ.
+  const key = codex ? 'codexReview' : 'review'
+  const [model, setModel] = useState<string>(session.review?.model ?? remembered(`${key}Model`))
+  const [effort, setEffort] = useState<string>(session.review?.effort ?? remembered(`${key}Effort`))
+  const [codexModels, setCodexModels] = useState<CodexModel[]>([])
+  const modelListId = useId()
+  const efforts: readonly string[] = codex ? (codexModels.find((m) => m.id === model.trim())?.efforts ?? CODEX_EFFORTS) : REVIEW_EFFORTS
   // With an earlier review, the dialog offers to continue it; "Start over" switches to a new one.
   const [startOver, setStartOver] = useState(false)
   const existing = defaults?.existing
   const fresh = !existing || startOver
   // Continuing keeps the base of the earlier review (rounds don't use it).
-  const setup = cleanSetup({ base: fresh ? base : (session.review?.base ?? base), model, effort })
+  const setup = cleanSetup({ base: fresh ? base : (session.review?.base ?? base), model: model.trim(), effort: efforts.includes(effort) ? effort : '' })
 
   useEffect(() => {
     ref.current?.showModal()
@@ -55,6 +61,9 @@ export function ReviewDialog({ session, onStart, onClose }: Props) {
       setBase((b) => b || d.base)
     })
   }, [session.id])
+  useEffect(() => {
+    if (codex) void api.listCodexModels().then(setCodexModels).catch(() => setCodexModels([]))
+  }, [codex])
   // A new review: select the base, so typing replaces it. Continuing: Enter continues.
   useEffect(() => {
     if (!defaults) return
@@ -65,8 +74,8 @@ export function ReviewDialog({ session, onStart, onClose }: Props) {
   const start = () => {
     if (!setup || !defaults) return
     if (fresh) {
-      remember('reviewModel', model)
-      remember('reviewEffort', effort)
+      remember(`${key}Model`, model.trim())
+      remember(`${key}Effort`, effort)
     }
     onStart(setup, fresh)
     ref.current?.close()
@@ -121,18 +130,27 @@ export function ReviewDialog({ session, onStart, onClose }: Props) {
               <div className="field-row">
                 <label className="field">
                   <span>Model of the reviewers</span>
-                  <select value={model} onChange={(e) => setModel(e.target.value)}>
-                    <option value="">As the session</option>
-                    {REVIEW_MODELS.map((m) => (
-                      <option key={m} value={m}>{MODEL_LABEL[m]}</option>
-                    ))}
-                  </select>
+                  {codex ? (
+                    <>
+                      <input type="text" list={modelListId} value={model} placeholder="As the session" spellCheck={false} autoComplete="off" maxLength={100} onChange={(e) => setModel(e.target.value)} />
+                      <datalist id={modelListId}>
+                        {codexModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                      </datalist>
+                    </>
+                  ) : (
+                    <select value={model} onChange={(e) => setModel(e.target.value)}>
+                      <option value="">As the session</option>
+                      {REVIEW_MODELS.map((m) => (
+                        <option key={m} value={m}>{MODEL_LABEL[m]}</option>
+                      ))}
+                    </select>
+                  )}
                 </label>
                 <label className="field">
                   <span>Effort</span>
-                  <select value={effort} onChange={(e) => setEffort(e.target.value)}>
+                  <select value={efforts.includes(effort) ? effort : ''} onChange={(e) => setEffort(e.target.value)}>
                     <option value="">As the session</option>
-                    {REVIEW_EFFORTS.map((x) => (
+                    {efforts.map((x) => (
                       <option key={x} value={x}>{x}</option>
                     ))}
                   </select>

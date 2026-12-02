@@ -48,8 +48,10 @@ export const REVIEW_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 /** How a session reviews its work: against what, and the model and effort of the review subagents (unset: as the session). */
 export interface ReviewSetup {
   base: string
-  model?: (typeof REVIEW_MODELS)[number]
-  effort?: (typeof REVIEW_EFFORTS)[number]
+  /** Claude Code: one of REVIEW_MODELS. Codex: a model id, as in the New session dialog. */
+  model?: string
+  /** Claude Code: one of REVIEW_EFFORTS. Codex: one of CODEX_EFFORTS. */
+  effort?: string
   /** When this review started (ms), set by the app: a new review clears the Desk. */
   started?: number
 }
