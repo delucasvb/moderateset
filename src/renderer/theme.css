@@ -254,7 +254,7 @@ input, textarea, select { font: inherit; }
 .find-toggle:disabled { opacity: 0.3; }
 .add-quick { align-self: flex-start; }
 
-/* Review Desk: the tab of a review session (desk on top, its Claude Code terminal below) */
+/* Review Desk: the tab of a session under review (desk on top, its Claude Code terminal below) */
 .review-split { flex-grow: 1; min-height: 0; display: flex; flex-direction: column; }
 .review-split > .desk[hidden] { display: none; }
 .review-split .desk-term { flex-grow: 1; min-height: 0; display: flex; flex-direction: column; }

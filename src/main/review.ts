@@ -1,9 +1,11 @@
-// Review Desk files in a review session's folder: review.json (written by the review-mr skill, read only here),
+// Review Desk files in the folder of a session under review: review.json (written by the review-mr skill, read only here),
 // review-state.json and COMMENTS.md (written here). See SPEC.md → Review Desk.
 import { execFile } from 'node:child_process'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Review, ReviewAxis, ReviewComment, ReviewDecision, ReviewResult, ReviewState, Severity } from '../shared/types'
+import type { Review, ReviewAxis, ReviewComment, ReviewDecision, ReviewDefaults, ReviewResult, ReviewState, Severity } from '../shared/types'
+import { shellQuote } from '../shared/resume'
+import { sh } from './snitcher'
 
 export const REVIEW_FILE = 'review.json'
 export const STATE_FILE = 'review-state.json'
@@ -172,17 +174,38 @@ export async function saveState(dir: string, review: Review | undefined, state: 
   await writeTextAtomic(join(dir, COMMENTS_FILE), commentsMarkdown(review, state))
 }
 
-/** The branch to review against: the remote's default branch (origin/HEAD), else origin/main or origin/master. */
-export function defaultBranch(cwd: string): Promise<string> {
-  const git = (...args: string[]) =>
-    new Promise<string>((resolve) => execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (err, out) => resolve(err ? '' : out.trim())))
-  return (async () => {
-    const head = await git('symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
-    if (/^[\w./-]+$/.test(head)) return head
-    for (const b of ['origin/main', 'origin/master']) if (await git('rev-parse', '--verify', '--quiet', b)) return b
-    return 'origin/main'
-  })()
+const git = (cwd: string, ...args: string[]) =>
+  new Promise<string>((resolve) => execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (err, out) => resolve(err ? '' : out.trim())))
+
+/** The remote's default branch (origin/HEAD), else origin/main or origin/master. */
+export async function defaultBranch(cwd: string): Promise<string> {
+  const head = await git(cwd, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
+  if (/^[\w./-]+$/.test(head)) return head
+  for (const b of ['origin/main', 'origin/master']) if (await git(cwd, 'rev-parse', '--verify', '--quiet', b)) return b
+  return 'origin/main'
 }
 
-/** Opening prompt of a review session. */
-export const reviewPrompt = (base: string) => `/review-mr ${base} --no-server`
+/** The target branch of the current branch's MR (glab, in a login shell for the user's PATH), or undefined. */
+async function mrTarget(cwd: string): Promise<{ base: string; iid: number } | undefined> {
+  const run = sh(`cd ${shellQuote(cwd)} && glab mr view -F json`)
+  const r = await Promise.race([run, new Promise<undefined>((resolve) => setTimeout(resolve, 8000))])
+  if (!r || r.code !== 0) return undefined
+  try {
+    const mr = JSON.parse(r.out.slice(r.out.indexOf('{'))) as { target_branch?: unknown; iid?: unknown }
+    return typeof mr.target_branch === 'string' && /^[\w./-]+$/.test(mr.target_branch) && typeof mr.iid === 'number'
+      ? { base: `origin/${mr.target_branch}`, iid: mr.iid }
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const REVIEW_FILES = new Set([REVIEW_FILE, STATE_FILE, COMMENTS_FILE, 'REVIEW.md', 'REPLIES.md'])
+
+/** Prefill of the Review dialog: the MR's target, else the default branch; and the files the review won't see. */
+export async function reviewDefaults(cwd: string): Promise<ReviewDefaults> {
+  const [mr, status] = await Promise.all([mrTarget(cwd), git(cwd, 'status', '--porcelain')])
+  const uncommitted = status.split('\n').filter((l) => l.trim() && !REVIEW_FILES.has(l.slice(3).trim())).length
+  if (mr) return { base: mr.base, from: `MR !${mr.iid}`, uncommitted }
+  return { base: await defaultBranch(cwd), from: 'default branch', uncommitted }
+}

@@ -4,6 +4,7 @@ import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import type { HistoryInfo, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
 import { STATUSES } from '../shared/types'
 import { sortSessions } from '../shared/order'
+import { cleanSetup } from '../shared/review'
 
 export type MetaMap = Record<string, Partial<Meta>>
 
@@ -113,7 +114,8 @@ export function cleanPatch(p: unknown): Partial<Meta> {
   if (STATUSES.includes(o.status as Meta['status'])) out.status = o.status as Meta['status']
   if (typeof o.pinned === 'boolean') out.pinned = o.pinned
   if (typeof o.sealed === 'boolean') out.sealed = o.sealed
-  if (typeof o.reviewOf === 'string') out.reviewOf = o.reviewOf
+  const review = o.review === undefined ? undefined : cleanSetup(o.review)
+  if (review) out.review = review
   if (typeof o.order === 'number' && isFinite(o.order)) out.order = o.order
   return out
 }

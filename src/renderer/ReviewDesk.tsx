@@ -1,24 +1,23 @@
-// Review Desk: the tab of a review session. The review on top, the review session's Claude Code terminal below.
+// Review Desk: the tab of a session under review. The review on top, the session's Claude Code terminal below.
 // See SPEC.md → Review Desk.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ReviewAxis, ReviewComment, ReviewDecision, ReviewView, Session, Severity } from '../shared/types'
-import { api, title } from './format'
+import type { ReviewAxis, ReviewComment, ReviewDecision, ReviewSetup, ReviewView, Session, Severity } from '../shared/types'
+import { reviewCommand } from '../shared/review'
+import { api } from './format'
 import { focusTerm } from './Terminal'
 
 type State = 'pending' | 'confirmed' | 'edited' | 'dismissed' | 'fixed'
-/** review: you decide; waiting: the author fixes; reviewing: the reviewer runs a round or a full review. */
+/** review: you decide; waiting: Claude fixes; reviewing: the review subagents run a round or a full review. */
 type Phase = 'review' | 'waiting' | 'reviewing'
 
 const AXIS_LABEL: Record<ReviewAxis, string> = { correctness: 'Correctness', standards: 'Standards', spec: 'Spec', you: 'You' }
 const SYM: Record<Severity, string> = { High: '!', Medium: '▲', Low: '•', Nit: '·' }
 const SEV_RANK: Record<Severity, number> = { High: 0, Medium: 1, Low: 2, Nit: 3 }
-/** The author counts as done when its Claude Code printed nothing this long (its spinner redraws while it works). */
+/** Claude counts as done when it printed nothing this long (its spinner redraws while it works). */
 const QUIET_MS = 5000
 
-const ROUND_PROMPT = '/review-mr --round --no-server'
-const FULL_PROMPT = '/review-mr --full --no-server'
-const handBackPrompt = (dir: string) =>
-  `Fix the review comments in COMMENTS.md, in ${dir}. For each comment you do not fix, add a "## <comment id>" section with the reason to REPLIES.md in that folder (replace the file if it exists). Do not commit COMMENTS.md, REPLIES.md, REVIEW.md, review.json or review-state.json.`
+const HAND_BACK =
+  'Fix the review comments in COMMENTS.md. For each comment you do not fix, add a "## <comment id>" section with the reason to REPLIES.md (replace the file if it exists). Do not commit COMMENTS.md, REPLIES.md, REVIEW.md, review.json or review-state.json.'
 
 /**
  * Pygments HTML of one line → HTML with only text and `<span class>`. review.json is written by an agent:
@@ -42,22 +41,22 @@ const toLines = (t: string) => {
 }
 
 interface Props {
-  /** The review session: its folder holds the review files. */
-  review: Session
+  /** The session under review: its folder holds the review files. */
+  session: Session
+  /** Base, model and effort, for the round and full-review commands. */
+  setup: ReviewSetup
   /** Its Claude Code terminal, shown below the Desk (or alone, before the first review is written). */
   terminal: ReactNode
-  reviewTerm: string
-  /** The session it reviews, when known. */
-  author?: Session
+  term: string
   /** Type text into a terminal; `submit` also presses Enter. */
   type: (termId: string, text: string, submit: boolean) => void
-  /** Type the prompt into the author's Claude Code (resumed first if needed). Returns its terminal id. */
-  onHandBack: (prompt: string) => string | undefined
   /** When a terminal last printed something (ms), 0 if never. */
   lastOutput: (termId: string) => number
+  /** Close the review: the tab shows only the terminal again. The review files stay. */
+  onClose: () => void
 }
 
-export function ReviewDesk({ review: session, terminal, reviewTerm, author, type, onHandBack, lastOutput }: Props) {
+export function ReviewDesk({ session, setup, terminal, term, type, lastOutput, onClose }: Props) {
   const [view, setView] = useState<ReviewView>()
   // Bumped on every change of review.json: ends a running round.
   const [version, setVersion] = useState(0)
@@ -71,7 +70,7 @@ export function ReviewDesk({ review: session, terminal, reviewTerm, author, type
   const curRef = useRef<HTMLDivElement>(null)
   // The review.json version when a round started: a newer one ends it.
   const [since, setSince] = useState(0)
-  const startedAt = useRef({ time: 0, authorTerm: '' })
+  const handedBackAt = useRef(0)
 
   // A half-written review.json reads as no review: keep the last good one meanwhile.
   const load = useCallback(
@@ -89,20 +88,19 @@ export function ReviewDesk({ review: session, terminal, reviewTerm, author, type
 
   // A round ends when the reviewer writes review.json again.
   if (phase === 'reviewing' && version > since) setPhase('review')
-  // Waiting: once the author is quiet after the hand-back, the next round starts.
+  // Waiting: once Claude is quiet after the hand-back, the next round starts.
   useEffect(() => {
     if (phase !== 'waiting') return
     const t = setInterval(() => {
-      const { time, authorTerm } = startedAt.current
-      const last = lastOutput(authorTerm)
-      if (last <= time || Date.now() - last < QUIET_MS) return
+      const last = lastOutput(term)
+      if (last <= handedBackAt.current || Date.now() - last < QUIET_MS) return
       setSince(version)
-      type(reviewTerm, ROUND_PROMPT, true)
+      type(term, reviewCommand(setup, 'round'), true)
       setFull(false)
       setPhase('reviewing')
     }, 1000)
     return () => clearInterval(t)
-  }, [phase, version, lastOutput, type, reviewTerm])
+  }, [phase, version, lastOutput, type, term, setup])
 
   const r = view?.review
   const st = view?.state
@@ -158,20 +156,20 @@ export function ReviewDesk({ review: session, terminal, reviewTerm, author, type
     })
   }
   const handBack = () => {
-    const authorTerm = onHandBack(handBackPrompt(session.cwd ?? 'the review folder'))
-    if (!authorTerm) return setError('The reviewed session is not available.')
-    startedAt.current = { time: Date.now(), authorTerm }
+    handedBackAt.current = Date.now()
+    type(term, HAND_BACK, true)
     setPhase('waiting')
   }
   const fullReview = () => {
     setSince(version)
-    type(reviewTerm, FULL_PROMPT, true)
+    type(term, reviewCommand(setup, 'full'), true)
     setFull(true)
     setPhase('reviewing')
   }
+  // The reviewer subagent answers, not the session that wrote the code.
   const askClaude = (c: ReviewComment) => {
-    type(reviewTerm, `About ${c.id} (${c.file ? `${c.file}:${c.line}` : 'general'}): `, false)
-    focusTerm(reviewTerm)
+    type(term, `Ask the reviewer subagent (SendMessage) about ${c.id} (${c.file ? `${c.file}:${c.line}` : 'general'}): `, false)
+    focusTerm(term)
   }
 
   // Highlighted lines per file, cleaned once per review; only files whose lines line up with the plain text.
@@ -228,7 +226,7 @@ export function ReviewDesk({ review: session, terminal, reviewTerm, author, type
         {result?.kind === 'notfixed' && <div className="desk-result notfixed">✕ Not fixed in round {result.round}. Confirm to send it again, or dismiss it.</div>}
         {result?.kind === 'answered' && (
           <div className="desk-result answered">
-            <div>↩ {author ? title(author) : 'The author'} answered in round {result.round}:</div>
+            <div>↩ Claude answered in round {result.round}:</div>
             <div className="desk-answer">{result.note}</div>
             <div>Dismiss to accept the answer, or confirm to send the comment again.</div>
           </div>
@@ -264,7 +262,7 @@ export function ReviewDesk({ review: session, terminal, reviewTerm, author, type
                     <button type="button" className="desk-btn" onClick={() => decide(c.id, { status: 'dismissed' })}>Dismiss</button>
                     <button type="button" className="desk-btn" onClick={() => decide(c.id, null)} disabled={s === 'pending'}>Reset</button>
                     <span className="spacer" />
-                    <button type="button" className="desk-btn ask" onClick={() => askClaude(c)} title="Ask the review session about this comment">Ask Claude</button>
+                    <button type="button" className="desk-btn ask" onClick={() => askClaude(c)} title="Ask the reviewer subagent about this comment">Ask Claude</button>
                   </div>
                 )}
               </>
@@ -320,12 +318,15 @@ export function ReviewDesk({ review: session, terminal, reviewTerm, author, type
           <button type="button" className="desk-btn" disabled={at <= 0} onClick={() => setCurId(list[at - 1].id)}>←</button>
           <span className="desk-pos">{list.length ? `${at + 1} / ${list.length}` : '0 / 0'}</span>
           <button type="button" className="desk-btn" disabled={at >= list.length - 1} onClick={() => setCurId(list[at + 1].id)}>→</button>
+          <button type="button" className="desk-btn" disabled={busy} onClick={onClose} title="Hide the Review Desk. The review files stay in the folder.">
+            Close review
+          </button>
         </div>
         {busy && (
           <div className="desk-banner" role="status">
             <span className="desk-spin" aria-hidden />
             {phase === 'waiting'
-              ? `Waiting for “${author ? title(author) : 'the author'}” to fix the comments…`
+              ? 'Waiting for Claude to fix the comments…'
               : full
                 ? 'Full review: the reviewer checks the whole branch again…'
                 : `Round ${(r?.round ?? 1) + 1}: the reviewer checks the new commits…`}
@@ -349,14 +350,12 @@ export function ReviewDesk({ review: session, terminal, reviewTerm, author, type
           <button
             type="button"
             className="desk-btn primary big"
-            disabled={!toSend.length || busy || !author}
+            disabled={!toSend.length || busy}
             onClick={handBack}
             title={
-              !author
-                ? 'The reviewed session is not available'
-                : toSend.length
-                  ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to “${title(author)}” to fix. Then the reviewer checks the fixes.`
-                  : 'Confirm a comment first'
+              toSend.length
+                ? `Send the ${toSend.length} comments you kept (confirmed, edited or your own) to Claude to fix. Then the review subagents check the fixes.`
+                : 'Confirm a comment first'
             }
           >
             Hand back to agent ▸

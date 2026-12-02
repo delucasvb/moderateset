@@ -45,7 +45,9 @@ const api: Api = {
   showTabMenu: (id, onRight, canMove) => void ipcRenderer.invoke('menu:tab', id, onRight, canMove),
   onSessionAction: (cb) => listen<[SessionAction, string]>('session:action', cb),
   review: {
-    start: (sessionId) => ipcRenderer.invoke('review:start', sessionId),
+    defaults: (sessionId) => ipcRenderer.invoke('review:defaults', sessionId),
+    start: (sessionId, setup) => ipcRenderer.invoke('review:start', sessionId, setup),
+    stop: (sessionId) => ipcRenderer.invoke('review:stop', sessionId),
     get: (reviewId) => ipcRenderer.invoke('review:get', reviewId),
     decide: (reviewId, commentId, decision) => ipcRenderer.invoke('review:decide', reviewId, commentId, decision),
     addComment: (reviewId, file, line, body) => ipcRenderer.invoke('review:addComment', reviewId, file, line, body),

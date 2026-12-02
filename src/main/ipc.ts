@@ -11,7 +11,8 @@ import { closePty, followSession, isRunning, openPty, openSealedPty, resizePty, 
 import { setupSnitcher } from './snitcher'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
-import { cleanDecision, defaultBranch, ownComment, readReview, REVIEW_FILE, reviewPrompt, saveState } from './review'
+import { cleanDecision, ownComment, readReview, REVIEW_FILE, reviewDefaults, saveState } from './review'
+import { cleanSetup } from '../shared/review'
 import { STATUSES, type HistoryInfo, type ReviewState, type ReviewView, type Session, type SessionAction, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
@@ -193,7 +194,7 @@ export async function setupIpc(
       { label: 'Open to the Side', enabled: canStart && !running, click: act('side') },
       { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
       { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint('Cmd+T') },
-      { label: 'Review', enabled: canResume && !s.reviewOf, click: act('review') },
+      { label: s.review ? 'Review Again…' : 'Review…', enabled: canResume, click: act('review') },
       { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },
       { type: 'separator' },
       { type: 'header', label: 'Status' },
@@ -273,21 +274,31 @@ export async function setupIpc(
     return createSession(cwd, typeof promptIn === 'string' ? promptIn.trim() : '', sealed === true)
   })
 
-  // Review Desk (SPEC.md → Review Desk). A review session's folder holds its review files; the renderer only names the session.
-  const reviewDir = (reviewId: unknown) => {
-    const h = startable(reviewId)
-    return h && meta[h.id]?.reviewOf ? h.cwd : undefined
-  }
-  ipcMain.handle('review:start', async (_e, sessionId: unknown) => {
+  // Review Desk (SPEC.md → Review Desk). A session under review runs the review-mr skill on its own work.
+  // Its review files are in the folder its Claude Code started in; the renderer only names the session.
+  const reviewDir = (sessionId: unknown) => {
     const h = startable(sessionId)
-    if (!h || meta[h.id]?.reviewOf) return undefined // a review session is not reviewed itself
-    // One review per session at a time: the open one (not Done) wins.
-    const open = list().find((s) => s.reviewOf === h.id && s.status !== 'Done' && !s.historyMissing)
-    if (open) return open.id
-    const s = list().find((x) => x.id === h.id)
-    const cwd = shellFolder(h.cwd, h.lastCwd) // where its Claude Code works: the worktree root when it moved into one
-    const name = `Review: ${(s?.name || s?.aiTitle || s?.firstPrompt || 'session').slice(0, 60)}`
-    return createSession(cwd, reviewPrompt(await defaultBranch(cwd)), settings.sealedByDefault, { reviewOf: h.id, name })
+    return h && meta[h.id]?.review ? h.cwd : undefined
+  }
+  ipcMain.handle('review:defaults', (_e, sessionId: unknown) => {
+    const h = startable(sessionId)
+    return h ? reviewDefaults(h.cwd) : undefined
+  })
+  ipcMain.handle('review:start', (_e, sessionId: unknown, setup: unknown) => {
+    const h = startable(sessionId)
+    const s = cleanSetup(setup)
+    if (!h || !s) return false
+    meta[h.id] = { ...meta[h.id], review: s }
+    scheduleSave()
+    push()
+    return true
+  })
+  ipcMain.handle('review:stop', (_e, sessionId: unknown) => {
+    const h = startable(sessionId)
+    if (!h || !meta[h.id]?.review) return
+    delete meta[h.id].review
+    scheduleSave()
+    push()
   })
   // ponytail: one watcher per review folder, for the app's lifetime; a handful of reviews at most.
   const reviewWatchers = new Map<string, FSWatcher>()

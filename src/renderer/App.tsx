@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { Command, Meta, OpenTab, QuickStart, Session, Settings } from '../shared/types'
+import type { Command, Meta, OpenTab, QuickStart, ReviewSetup, Session, Settings } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 import { QuickStartDialog } from './QuickStartDialog'
 import { CommandPalette } from './CommandPalette'
@@ -14,6 +14,8 @@ import { SettingsDialog } from './SettingsDialog'
 import { NotOpen, Workspace, type Space } from './Workspace'
 import { Tabs } from './Tabs'
 import { ReviewDesk } from './ReviewDesk'
+import { ReviewDialog } from './ReviewDialog'
+import { reviewCommand } from '../shared/review'
 import { PanelIcon } from './icons'
 import { closeIn, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from './groups'
 import { loadSize, saveSize } from './resize'
@@ -435,33 +437,26 @@ export function App() {
     api.pty.write(termId, text)
     if (submit) setTimeout(() => api.pty.write(termId, '\r'), 200)
   }, [])
-  /** Start a review session for a session, next to it; or show the one it has. */
-  const startReview = async (id: string) => {
-    const rid = await api.review.start(id)
-    if (!rid) return showToast('Cannot start a review', 'The session needs its folder and at least one prompt.')
-    setSessions(await api.listSessions())
-    if (isRunning(rid)) return select(rid)
-    const side = groupOf(groups, rid) < 0 // not open yet: next to the session it reviews
-    if (side) setDetailsOpen(false) // a split needs the room
-    if (find(rid)) return play(rid, side) // an earlier review session: resume it
-    // A new one isn't in this render's list yet, so open it as startSession does; its terminal starts it.
-    openTab(rid, side)
-    updateSpace(rid, (sp) => ({ ...sp, claude: true }))
-    select(rid)
-    focusTerm(rid)
+  // The session whose Review dialog is open.
+  const [reviewFor, setReviewFor] = useState<Session>()
+  const askReview = (id: string) => {
+    const s = find(id)
+    if (!s || cannotResume(s)) return showToast('Cannot review this session', 'It needs its folder and at least one prompt.')
+    setReviewFor(s)
   }
-  /** Type the prompt into the reviewed session's Claude Code, resuming it first (next to the review) if needed. */
-  const handBack = (authorId: string, prompt: string): string | undefined => {
-    const s = find(authorId)
-    if (!s || cannotResume(s)) return undefined
-    const term = spaces[authorId]?.term ?? authorId
-    if (isRunning(authorId)) {
-      typeInto(term, prompt, true)
-      return term
+  /** The session reviews its own work: its Claude Code runs /review-mr, whose subagents do the review. */
+  const startReview = async (id: string, setup: ReviewSetup) => {
+    if (!(await api.review.start(id, setup))) return showToast('Cannot start a review', 'The session needs its folder.')
+    setSessions(await api.listSessions())
+    const term = spaces[id]?.term ?? id
+    const command = reviewCommand(setup, 'start')
+    select(id)
+    if (isRunning(id)) {
+      typeInto(term, command, true)
+      return focusTerm(term)
     }
-    play(authorId, true)
-    whenStarted(term, lastOutputOf, () => typeInto(term, prompt, true))
-    return term
+    play(id)
+    whenStarted(term, lastOutputOf, () => typeInto(term, command, true))
   }
 
   // Re-subscribed each render so handlers see current state.
@@ -481,7 +476,7 @@ export function App() {
       else if (action === 'shell') newShell(id)
       else if (action === 'moveTab') moveTab(id)
       else if (action === 'closeTab') void close(id)
-      else if (action === 'review') void startReview(id)
+      else if (action === 'review') askReview(id)
     }),
   )
   // Ctrl+Tab: next session tab, wrapping around. Capture phase, because a focused terminal would swallow it.
@@ -611,16 +606,16 @@ export function App() {
                 find={findTerm}
                 onCloseFind={closeFind}
                 wrap={
-                  s.reviewOf
+                  s.review
                     ? (terminal) => (
                         <ReviewDesk
-                          review={s}
+                          session={s}
+                          setup={s.review!}
                           terminal={terminal}
-                          reviewTerm={sp.term}
-                          author={find(s.reviewOf)}
+                          term={sp.term}
                           type={typeInto}
-                          onHandBack={(prompt) => handBack(s.reviewOf!, prompt)}
                           lastOutput={lastOutputOf}
+                          onClose={() => void api.review.stop(id)}
                         />
                       )
                     : undefined
@@ -647,7 +642,7 @@ export function App() {
           onChange={(p) => selected && patch(selected.id, p)}
           onPlay={() => selected && play(selected.id)}
           onCopy={() => selected && copy(selected.id)}
-          onReview={selected && !selected.reviewOf ? () => void startReview(selected.id) : undefined}
+          onReview={selected ? () => askReview(selected.id) : undefined}
           onHide={() => setDetailsOpen(false)}
         />
       )}
@@ -662,6 +657,9 @@ export function App() {
           }
           onClose={() => setNewOpen(false)}
         />
+      )}
+      {reviewFor && (
+        <ReviewDialog key={reviewFor.id} session={reviewFor} onStart={(setup) => void startReview(reviewFor.id, setup)} onClose={() => setReviewFor(undefined)} />
       )}
       {paletteOpen && settings && (
         <CommandPalette quickStarts={settings.quickStarts} onRun={runQuickStart} onManage={() => setSettingsOpen(true)} onClose={() => setPaletteOpen(false)} />

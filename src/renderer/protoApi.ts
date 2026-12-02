@@ -1,6 +1,7 @@
 // Prototype mode (`npm run proto`): a fake API with dummy sessions, fake terminals and a dummy review.
 // It never reads Claude Code's history, never starts a process, and never writes a file.
 // Only the menu shortcuts still come from the real main process.
+import { cleanSetup } from '../shared/review'
 import type { Api, Review, ReviewComment, ReviewState, ReviewView, Session, Settings } from '../shared/types'
 
 const HOME = '/Users/demo'
@@ -30,7 +31,7 @@ let settings: Settings = {
   openTabs: [], sealedByDefault: true, snitcherDir: null,
 }
 
-// ---- Dummy review: one per review session, with fake rounds ----
+// ---- Dummy review: one per session under review, with fake rounds ----
 
 const CONFTEST = 'tests/container_install/conftest.py'
 const TEST = 'tests/container_install/test_install.py'
@@ -78,6 +79,8 @@ const NEW_IN_ROUND_2: ReviewComment = {
   body: 'The archives now go to `/var/tmp`, which is on the root disk (20 GiB on the CI VMs). Check the free space before the extract, and skip the test with a clear message when there is not enough.',
 }
 
+const sessionCbs = new Set<(s: Session[]) => void>()
+const changedSessions = () => sessionCbs.forEach((cb) => cb(sessions.map((s) => ({ ...s }))))
 const reviews = new Map<string, { review: Review; state: ReviewState }>()
 const reviewCbs = new Set<(id: string) => void>()
 const view = (id: string): ReviewView | undefined => {
@@ -125,13 +128,20 @@ const say = (text: string) => `\r\n\x1b[38;5;173m●\x1b[0m ${text}` + PROMPT_CL
 function banner(id: string): string {
   const s = sessions.find((x) => x.id === id)
   const head = `\x1b[38;5;173m✻\x1b[0m Claude Code \x1b[2m(prototype, not a real session)\x1b[0m\r\n\r\n\x1b[2m> ${s?.firstPrompt || 'New session'}\x1b[0m\r\n`
-  if (s?.reviewOf) return head + say('Review done: 5 comments. One merges a Correctness and a Standards comment on the same line. Decide on them in the Review Desk above.')
   return head + say('I made the changes and the tests pass. Next step: review the branch.')
 }
 
 function submitted(id: string, line: string) {
   const s = sessions.find((x) => x.id === id)
-  if (s?.reviewOf && /\/review-mr --(round|full)/.test(line)) {
+  if (s?.review && /^\/review-mr (?!--)/.test(line)) {
+    setTimeout(() => {
+      reviews.set(id, { review: firstReview(), state: { sha: HEADS[0], decisions: {}, mine: [] } })
+      reviewCbs.forEach((cb) => cb(id))
+      emit(id, say('Review done: 5 comments. One merges a Correctness and a Standards comment on the same line. Decide on them in the Review Desk above.'))
+    }, 2500)
+    return emit(id, say('Starting the Correctness, Standards and Spec subagents…'))
+  }
+  if (s?.review && /^\/review-mr --(round|full)/.test(line)) {
     const full = line.includes('--full')
     setTimeout(() => {
       nextRound(id, full)
@@ -147,7 +157,10 @@ export function protoApi(real: Api): Api {
     home: HOME,
     shellName: 'zsh',
     listSessions: async () => sessions.map((s) => ({ ...s })),
-    onSessions: () => () => {},
+    onSessions: (cb) => {
+      sessionCbs.add(cb)
+      return () => void sessionCbs.delete(cb)
+    },
     updateMeta: async (id, patch) => {
       const s = sessions.find((x) => x.id === id)
       if (s) Object.assign(s, patch)
@@ -189,15 +202,20 @@ export function protoApi(real: Api): Api {
     showSessionMenu: () => {},
     showTabMenu: () => {},
     review: {
-      start: async (sessionId) => {
+      defaults: async () => ({ base: 'origin/master', from: 'MR !12830', uncommitted: 2 }),
+      start: async (sessionId, setup) => {
         const s = sessions.find((x) => x.id === sessionId)
-        if (!s || s.reviewOf) return undefined
-        const open = sessions.find((x) => x.reviewOf === sessionId && x.status !== 'Done')
-        if (open) return open.id
-        const id = `demo-review-${sessionId}`
-        sessions.unshift(fake(id, { cwd: s.cwd, reviewOf: sessionId, name: `Review: ${s.name || s.aiTitle}`, firstPrompt: '/review-mr origin/master --no-server', status: 'In Progress', order: -1, messageCount: 2 }))
-        reviews.set(id, { review: firstReview(), state: { sha: HEADS[0], decisions: {}, mine: [] } })
-        return id
+        const clean = cleanSetup(setup)
+        if (!s || !clean) return false
+        s.review = clean
+        reviews.delete(sessionId) // the review appears once the fake terminal gets the /review-mr line
+        changedSessions()
+        return true
+      },
+      stop: async (sessionId) => {
+        const s = sessions.find((x) => x.id === sessionId)
+        if (s) delete s.review
+        changedSessions()
       },
       get: async (id) => view(id) ?? { state: { sha: '', decisions: {}, mine: [] } },
       decide: async (id, commentId, d) => {

@@ -9,7 +9,7 @@ interface Props {
   onChange: (patch: Partial<Meta>) => void
   onPlay: () => void
   onCopy: () => void
-  /** Review this session in a new review session (unset for a review session). */
+  /** Open the Review dialog for this session. */
   onReview?: () => void
   onHide: () => void
 }
@@ -96,7 +96,7 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onRevie
             <button type="button" className="btn-secondary" onClick={onCopy} disabled={running || !!noCopy} title={noCopy ?? (running ? 'Already running in a tab' : 'Copy resume command')}>
               Copy command
             </button>
-            {onReview && <button type="button" className="btn-secondary" onClick={onReview} title="Review this session's work in a new session, next to it">
+            {onReview && <button type="button" className="btn-secondary" onClick={onReview} title="Review this session's work with review subagents, in this session">
               Review
             </button>}
           </div>

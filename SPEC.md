@@ -85,7 +85,7 @@ Two sources, merged by session ID: Claude Code's history (read-only) and my own 
 | `notes` | Me | Markdown: where we are, what to ask next |
 | `links` | Me | Empty for now; reserved for tasks (see Future-proofing) |
 | `sealed` | Me | Runs sealed with snitcher (see Sealed sessions). Set at the start, can be changed in the details panel; applies from the next resume |
-| `reviewOf` | Me | Set on a review session: the session whose work it reviews (see Review Desk). Set by the app |
+| `review` | Me | Set while the session is under review: the base to review against, and the model and effort of the review subagents (see Review Desk). Set by the app |
 
 Whether a session is running is runtime state only. The open tabs are saved in settings.json (each tab's session, whether Claude Code ran in it, its number of shells, whether the shell panel was open, and the selected tab), so they reopen at the next launch.
 
@@ -203,21 +203,27 @@ Claude Code runs with its fullscreen renderer (`CLAUDE_CODE_NO_FLICKER=1`, whate
 
 ## Review Desk
 
-Review an agent's work in a fresh Claude Code session, decide per comment, and hand the kept comments back to the agent. A fresh session reviews more strictly than the agent that wrote the code.
+Review an agent's work in its own session, decide per comment, and hand the kept comments back to the agent. The review itself is done by subagents of the `review-mr` skill: they start with no context from the session, so the agent does not review its own work. A "verify and write" subagent filters their findings, not the agent.
 
-**Start:** Review (details panel, row menu) on a session starts a review session in the same folder (or the worktree its Claude Code works in), sealed as in Settings. It runs `/review-mr <default branch> --no-server` (the `review-mr` skill; the default branch is `origin/HEAD`). The review session gets `reviewOf` and opens on the right side, next to the session it reviews. One review per session at a time: Review on a session that has one focuses it.
+**Start:** Review… (details panel, row menu) opens the Review dialog:
 
-**Files:** the skill writes `review.json` (comments, the code they are on, which lines the branch added, syntax highlighting, results of earlier rounds) and `REVIEW.md` in the review session's folder. The app watches `review.json` and reloads the Desk when it changes. The app writes `review-state.json` (your decisions and your own comments, for the reviewed head SHA) and `COMMENTS.md` (the comments you kept, for the agent), atomically. None of these files are committed.
+- Review against: a branch, commit, MR number or MR link. Prefilled with the target branch of the current branch's MR (`glab mr view`), else the remote's default branch (`origin/HEAD`)
+- A warning when files are not committed: the review sees commits only
+- Model and effort: one choice for all review subagents. "As the session" leaves them unset. The last choice is remembered
 
-**Desk:** the review session's tab shows the Desk on top and its Claude Code terminal below, so you can talk to the reviewer. Until `review.json` exists, the terminal fills the tab.
+Start review sets `review` on the session and types `/review-mr <base> --no-server [--model <m>] [--effort <e>]` into its Claude Code (resumed first if needed). Close review (on the Desk) clears `review`; the files stay.
+
+**Files:** the skill writes `review.json` (comments, the code they are on, which lines the branch added, syntax highlighting, results of earlier rounds) and `REVIEW.md` in the session's folder. The app watches `review.json` and reloads the Desk when it changes. The app writes `review-state.json` (your decisions and your own comments, for the reviewed head SHA) and `COMMENTS.md` (the comments you kept, for the agent), atomically. None of these files are committed.
+
+**Desk:** the tab of a session under review shows the Desk on top and its Claude Code terminal below. Until `review.json` exists, the terminal fills the tab.
 
 - One list of comments, open ones first (worst severity first, then by file and line), fixed ones last. Each comment shows its severity, the reviewers that raised it (Correctness, Standards, Spec, or You), and its state: pending, confirmed, edited, dismissed, fixed
 - Line comments show in the code of their file, below their line. Lines the branch added are green with a `+`. General comments show on their own
-- Per comment: Confirm, Edit (then Save and confirm), Dismiss, Reset, and Ask Claude (puts "About <id> (<file>:<line>): " in the reviewer's prompt). "Next comment after a decision" (on by default) moves on after Confirm, Save and confirm or Dismiss
+- Per comment: Confirm, Edit (then Save and confirm), Dismiss, Reset, and Ask Claude (puts "Ask the reviewer subagent (SendMessage) about <id> (<file>:<line>): " in the prompt, so the reviewer answers, not the agent). "Next comment after a decision" (on by default) moves on after Confirm, Save and confirm or Dismiss
 - Your own comments: click a line number, or + Comment for a general one. They count as kept, with Edit and Delete
 - ← → step through the list
 
-**Rounds:** Hand back to agent types a prompt into the reviewed session: fix the comments in `COMMENTS.md`, and write a reason in `REPLIES.md` for each one it does not fix. When that session is done (Claude Code printed nothing for 5 seconds), the app types `/review-mr --round --no-server` into the review session: it reviews only the commits since the last round, and marks each sent comment fixed, not fixed, or answered (with the reason). Dismissed comments are not raised again. Full review types `/review-mr --full --no-server`: the whole branch again, e.g. before merging. Both are disabled while a round runs.
+**Rounds:** Hand back to agent types a prompt into the session: fix the comments in `COMMENTS.md`, and write a reason in `REPLIES.md` for each one it does not fix. When Claude Code is done (it printed nothing for 5 seconds), the app types `/review-mr --round --no-server` (with the same model and effort) into the same session: new subagents review only the commits since the last round, and mark each sent comment fixed, not fixed, or answered (with the reason). Dismissed comments are not raised again. Full review types `/review-mr --full --no-server`: the whole branch again, e.g. before merging. Both are disabled while a round runs.
 
 **Prototype:** `npm run proto` runs the app with dummy sessions, fake terminals and a dummy review. It reads, starts and writes nothing real.
 
@@ -263,4 +269,4 @@ Dashed lines are not in the MVP.
 | Status values | In Progress / Parked / Done |
 | List layout | One flat list, organised with search and status |
 | Tags | Dropped: search and status are enough |
-| Review | In a separate review session (Review Desk), not by the agent that wrote the code |
+| Review | By subagents of the session (Review Desk), not by the agent that wrote the code |

@@ -35,7 +35,7 @@ interface Props {
   /** Terminal with its find bar open, if any. */
   find?: string
   onCloseFind: () => void
-  /** Wraps the Claude Code terminal, e.g. in the Review Desk of a review session. */
+  /** Wraps the Claude Code terminal, e.g. in the Review Desk of a session under review. */
   wrap?: (terminal: ReactNode) => ReactNode
 }
 

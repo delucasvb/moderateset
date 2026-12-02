@@ -24,8 +24,27 @@ export interface Meta {
   links: Link[]
   /** Runs sealed in a podman container with snitcher (new, resume and Copy). */
   sealed?: boolean
-  /** A review session: the session whose work it reviews (Review Desk). Set by main. */
-  reviewOf?: string
+  /** Under review: the session runs the review-mr skill on its own work, and its tab shows the Review Desk. */
+  review?: ReviewSetup
+}
+
+export const REVIEW_MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
+export const REVIEW_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+/** How a session reviews its work: against what, and the model and effort of the review subagents (unset: as the session). */
+export interface ReviewSetup {
+  base: string
+  model?: (typeof REVIEW_MODELS)[number]
+  effort?: (typeof REVIEW_EFFORTS)[number]
+}
+
+/** Prefill of the Review dialog. */
+export interface ReviewDefaults {
+  /** The MR's target branch when the branch has an MR, else the remote's default branch. */
+  base: string
+  /** Where the base comes from, e.g. "MR !12819" or "default branch". */
+  from: string
+  /** Changed files that are not committed: the review sees commits only. */
+  uncommitted: number
 }
 
 /** Facts read from one Claude Code session file. */
@@ -199,7 +218,7 @@ export interface ReviewState {
   mine: ReviewComment[]
 }
 
-/** A review session's review: the last review.json (if any) and your state for it. */
+/** The review of a session under review: the last review.json (if any) and your state for it. */
 export interface ReviewView {
   review?: Review
   state: ReviewState
@@ -276,16 +295,20 @@ export interface Api {
   /** Native right-click menu for a tab: split it to the right (or move it back left), close it. Actions arrive via onSessionAction. */
   showTabMenu(id: string, onRight: boolean, canMove: boolean): void
   review: {
-    /** Start a review session for a session (or return the one it has), in its folder. Undefined if it cannot start. */
-    start(sessionId: string): Promise<string | undefined>
-    /** The review of a review session, and your state for it. Starts watching its review.json. */
+    /** Prefill of the Review dialog for a session. Undefined if the session has no folder. */
+    defaults(sessionId: string): Promise<ReviewDefaults | undefined>
+    /** Put the session under review (the renderer then types the review command). False if it cannot. */
+    start(sessionId: string, setup: ReviewSetup): Promise<boolean>
+    /** End the review: the tab shows Claude Code alone again. The review files stay. */
+    stop(sessionId: string): Promise<void>
+    /** The review of a session under review, and your state for it. Starts watching its review.json. */
     get(reviewId: string): Promise<ReviewView | undefined>
     /** Confirm, edit or dismiss a comment (null: back to pending). Rewrites COMMENTS.md. */
     decide(reviewId: string, commentId: string, decision: ReviewDecision | null): Promise<ReviewView | undefined>
     /** Add your own comment, on a line or general (file null). It counts as kept. */
     addComment(reviewId: string, file: string | null, line: number | null, body: string): Promise<ReviewView | undefined>
     removeComment(reviewId: string, commentId: string): Promise<ReviewView | undefined>
-    /** review.json of that review session changed. */
+    /** review.json of that session changed. */
     onChanged(cb: (reviewId: string) => void): () => void
   }
   pty: {
