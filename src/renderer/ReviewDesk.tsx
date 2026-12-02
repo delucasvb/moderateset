@@ -134,7 +134,10 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
   const current = list[at]
   const toSend = all.filter((c) => ['confirmed', 'edited'].includes(stateOf(c.id)))
   const busy = phase !== 'review'
-  useEffect(() => curRef.current?.scrollIntoView({ block: 'center' }), [current?.id])
+  // Block body: in current Chromium scrollIntoView returns a Promise, which React would take as the clean-up.
+  useEffect(() => {
+    curRef.current?.scrollIntoView({ block: 'center' })
+  }, [current?.id])
 
   const apply = (p: Promise<ReviewView | undefined>) =>
     p.then((v) => {

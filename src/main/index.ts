@@ -161,6 +161,11 @@ function createWindow(): void {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  // Renderer errors and crashes go to the app's own output too: otherwise a blank window is all you see.
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'error') console.error(`[renderer] ${e.message} (${e.sourceId}:${e.lineNumber})`)
+  })
+  win.webContents.on('render-process-gone', (_e, d) => console.error(`[renderer] gone: ${d.reason} (exit code ${d.exitCode})`))
 
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
