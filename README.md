@@ -30,3 +30,15 @@ An amber dot marks a tab when its agent finishes a turn or asks for input or app
 Data: `~/Library/Application Support/Moderateset/settings.json` and `sessions.json` (metadata location configurable in Settings). Claude history defaults to `~/.claude/projects`; Codex history defaults to `$CODEX_HOME/sessions` or `~/.codex/sessions`, also configurable in Settings. For newer paginated Codex sessions, Moderateset also reads `state_5.sqlite` and `thread_history_1.sqlite` alongside that folder and watches their database/WAL files for changes. Both histories are read-only to Moderateset; the CLIs write their own history normally. Codex metadata uses `codex:<session UUID>` keys to keep it separate from Claude metadata.
 
 Codex launch/resume is based on the [Codex CLI reference](https://developers.openai.com/codex/cli/reference/). History uses Codex's undocumented rollout JSONL format and SQLite schema. New tabs use the CLI's internal originator marker to identify the generated session id; future CLI changes may require updating the history reader. Wrappers must forward Codex arguments/environment and retain history in the configured history folder. Caveman's native launch does this; a wrapper that uses a temporary Codex home may need a different history location.
+
+## Sealed Codex sessions
+
+A sealed session runs its agent in a podman container with [snitcher](https://github.com/mlippens/snitcher) (see SPEC.md → Sealed sessions). Codex sessions can be sealed as well as Claude Code sessions.
+
+### Before the first sealed Codex session on a Mac
+
+1. Use a snitcher that can run Codex (it has `~/.local/bin/snitcher-codex`), and let its allowlist through to the Codex hosts. snitcher's README tells how (section Codex).
+2. Make Codex keep its login in a file, not in the Keychain: set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml`, then log in again with `codex login`. The container can read `~/.codex/auth.json`, but not the Keychain.
+3. Know that new sessions start sealed by default, also Codex sessions (Settings → Snitcher → Start new sessions sealed). Until steps 1 and 2 are done, a sealed Codex start stops and tells what to do. Untick Sealed in New session to start a Codex session on the Mac.
+
+Before each sealed Codex start, Moderateset makes sure that these are done.
