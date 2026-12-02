@@ -187,7 +187,10 @@ export async function setupIpc(
   })
   ipcMain.handle('meta:update', (_e, id: unknown, patch: unknown) => {
     if (typeof id !== 'string') return
-    meta[id] = { ...meta[id], ...cleanPatch(patch) }
+    const clean = cleanPatch(patch)
+    // A sealed Codex session's conversation is only in the sealed databases (and the reverse): fixed at the start.
+    if (id.startsWith('codex:')) delete clean.sealed
+    meta[id] = { ...meta[id], ...clean }
     scheduleSave()
   })
   ipcMain.handle('sessions:reorder', (_e, ids: unknown) => {

@@ -52,11 +52,15 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onRevie
           </label>
           {!s.historyMissing && (
             <label className="check">
-              <input type="checkbox" checked={!!s.sealed} onChange={(e) => onChange({ sealed: e.target.checked })} />
+              {/* Codex: sealed and unsealed sessions keep their history apart (see SPEC.md → Sealed sessions). */}
+              <input type="checkbox" checked={!!s.sealed} disabled={s.provider === 'codex'} onChange={(e) => onChange({ sealed: e.target.checked })} />
               <span>Sealed with snitcher</span>
             </label>
           )}
-          <div className="hint">Saved automatically{s.historyMissing ? '' : '. Sealed applies from the next resume'}</div>
+          <div className="hint">
+            Saved automatically
+            {s.historyMissing ? '' : s.provider === 'codex' ? '. Sealed is set when a Codex session starts' : '. Sealed applies from the next resume'}
+          </div>
 
           <div className="facts">
             <div className="section">FROM {providerName(s.provider).toUpperCase()}</div>

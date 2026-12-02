@@ -42,3 +42,5 @@ A sealed session runs its agent in a podman container with [snitcher](https://gi
 3. Know that new sessions start sealed by default, also Codex sessions (Settings → Snitcher → Start new sessions sealed). Until steps 1 and 2 are done, a sealed Codex start stops and tells what to do. Untick Sealed in New session to start a Codex session on the Mac.
 
 Before each sealed Codex start, Moderateset makes sure that these are done.
+
+A sealed Codex session keeps its history in `~/.codex/snitcher`, apart from the Mac's Codex databases (SQLite can't be shared safely between the Mac and the podman VM). Moderateset shows both. But `codex resume` in a Mac terminal doesn't find a sealed session, so resume it from Moderateset, or with its Copy Resume Command (which runs `snitcher-codex`). For the same reason, Sealed can't be changed on an existing Codex session.

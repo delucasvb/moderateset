@@ -44,6 +44,11 @@ test('IPC keeps Codex choices through a shell launch and a failed start, then co
     const sealedCodex = await invoke('session:new', dir, 'hi', 'codex', { effort: 'low' }, true)
     await invoke('pty:open', sealedCodex, 80, 24)
     expect(vi.mocked(openSealedPty).mock.lastCall?.slice(1, 9)).toMatchObject([sealedCodex, 'new', expect.any(String), 80, 24, expect.anything(), 'hi', { effort: 'low' }])
+    // Sealed is fixed for Codex: the renderer can't switch it off.
+    await invoke('meta:update', sealedCodex, { sealed: false, notes: 'kept' })
+    const calls = vi.mocked(openSealedPty).mock.calls.length
+    await invoke('pty:open', sealedCodex, 80, 24)
+    expect(vi.mocked(openSealedPty).mock.calls).toHaveLength(calls + 1)
     const sealedClaude = await invoke('session:new', dir, '', 'claude', undefined, true)
     await invoke('pty:open', sealedClaude, 80, 24)
     expect(vi.mocked(openSealedPty).mock.lastCall?.[1]).toBe(sealedClaude)

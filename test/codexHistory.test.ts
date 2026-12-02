@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -77,12 +77,16 @@ test('Codex cache refreshes changed files and drops deleted sessions', async () 
   expect(cache.size).toBe(0)
 })
 
-function sqliteHistory() {
+/** Codex databases in the Codex home, or (sealed) in its snitcher subfolder, in WAL mode as Codex keeps them. */
+function sqliteHistory(sealed = false) {
   mkdirSync(join(import.meta.dirname, '.tmp'), { recursive: true })
   tmp = mkdtempSync(join(import.meta.dirname, '.tmp/codex-db-'))
   const dir = join(tmp, 'sessions')
-  const state = new DatabaseSync(join(tmp, 'state_5.sqlite'))
-  const history = new DatabaseSync(join(tmp, 'thread_history_1.sqlite'))
+  const dbDir = sealed ? join(tmp, 'snitcher') : tmp
+  mkdirSync(dbDir, { recursive: true })
+  const state = new DatabaseSync(join(dbDir, 'state_5.sqlite'))
+  const history = new DatabaseSync(join(dbDir, 'thread_history_1.sqlite'))
+  if (sealed) for (const db of [state, history]) db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0')
   state.exec(`CREATE TABLE threads (
     id TEXT PRIMARY KEY, history_mode TEXT, source TEXT, cwd TEXT, first_user_message TEXT,
     title TEXT, name TEXT, git_branch TEXT, created_at INTEGER, updated_at INTEGER,
@@ -97,8 +101,24 @@ function sqliteHistory() {
   `).run(id.slice(6), source, firstPrompt)
   const addItem = (ordinal: number, item: object, id = ID) => history.prepare('INSERT INTO thread_items VALUES (?, ?, ?, ?, ?)')
     .run(id.slice(6), (item as { type: string }).type, JSON.stringify(item), 1792573200000 + ordinal * 1000, ordinal)
-  return { dir, state, history, addThread, addItem, close: () => { history.close(); state.close() } }
+  return { dir, dbDir, state, history, addThread, addItem, close: () => { history.close(); state.close() } }
 }
+
+test('sealed Codex databases are read from a copy: uncheckpointed WAL data shows, later changes too, the originals stay untouched', async () => {
+  const db = sqliteHistory(true)
+  try {
+    db.addThread()
+    db.addItem(1, { type: 'agentMessage', text: 'Sealed reply' })
+    expect(existsSync(join(db.dbDir, 'state_5.sqlite-wal'))).toBe(true)
+    const before = readdirSync(db.dbDir).sort()
+    const cache: HistoryCache = new Map()
+    expect(await scanCodexHistory(db.dir, cache)).toMatchObject([{ id: ID, messageCount: 1, firstPrompt: 'A real prompt with newlines' }])
+    expect((await readCodexTranscript(db.dir, ID)).map((e) => e.text)).toEqual(['Sealed reply'])
+    db.addItem(2, { type: 'agentMessage', text: 'Second sealed reply' })
+    expect((await scanCodexHistory(db.dir, cache))[0]).toMatchObject({ messageCount: 2 })
+    expect(readdirSync(db.dbDir).sort()).toEqual(before) // no -shm or other file of ours next to the VM's
+  } finally { db.close() }
+})
 
 test('paginated SQLite sessions survive removed rollouts, keep metadata and supply ordered conversation text', async () => {
   const db = sqliteHistory()

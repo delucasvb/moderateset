@@ -1,6 +1,7 @@
 // Codex history is read-only. Keep its undocumented JSONL and SQLite formats confined to history/.
-import { existsSync, unwatchFile, watchFile, type Stats } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, unwatchFile, watchFile, type Stats } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { HistoryInfo, TranscriptEntry } from '../../shared/types'
@@ -11,10 +12,60 @@ const FILE = new RegExp(`^rollout-.*-(${UUID})\\.jsonl$`, 'i')
 const ID = new RegExp(`^codex:(${UUID})$`, 'i')
 const ORIGIN = new RegExp(`^moderateset-(${UUID})$`, 'i')
 
+const DB_FILES = ['state_5.sqlite', 'thread_history_1.sqlite']
+/**
+ * Sealed Codex (snitcher) keeps its databases in this subfolder of the Codex home (CODEX_SQLITE_HOME in the
+ * container), so the Mac's Codex and the container never write the same database: SQLite's locks and WAL index
+ * don't work between the Mac and the podman VM.
+ */
+export const SEALED_DB_DIR = 'snitcher'
+const dbDirs = (dir: string) => [dirname(dir), join(dirname(dir), SEALED_DB_DIR)]
+
+/**
+ * A copy of the sealed databases, made again when one of their files changed. The VM writes them: opening them here
+ * would put the Mac's WAL index next to the VM's and could disturb its writer. A copy taken during a write may be
+ * inconsistent: SQLite then skips the unfinished WAL frames, or reading fails and the next change copies again.
+ */
+const copies = new Map<string, { dir: string; key?: string }>()
+function sealedCopy(dbDir: string): string | undefined {
+  const files = DB_FILES.flatMap((f) => [f, `${f}-wal`])
+  const stamps = files.map((f) => {
+    try {
+      const st = statSync(join(dbDir, f))
+      return `${st.mtimeMs}:${st.size}`
+    } catch {
+      return ''
+    }
+  })
+  if (!stamps[0] || !stamps[2]) return undefined
+  const key = stamps.join('|')
+  let copy = copies.get(dbDir)
+  if (copy?.key === key) return copy.dir
+  copy ??= { dir: mkdtempSync(join(tmpdir(), 'moderateset-codex-')) }
+  copies.set(dbDir, copy)
+  copy.key = undefined
+  for (const f of files) {
+    rmSync(join(copy.dir, f), { force: true })
+    rmSync(join(copy.dir, f.replace(/-wal$/, '') + '-shm'), { force: true })
+    if (existsSync(join(dbDir, f))) copyFileSync(join(dbDir, f), join(copy.dir, f))
+  }
+  copy.key = key
+  return copy.dir
+}
+/** Read failed on a copy: copy again next time. */
+const dropCopy = (dbDir: string) => {
+  const copy = copies.get(dbDir)
+  if (copy) copy.key = undefined
+}
+
 // shortcut: Codex's SQLite schema is private, update this reader if its versioned database names change.
-function withDatabases<T>(dir: string, read: (state: DatabaseSync, history: DatabaseSync) => T): T | undefined {
-  const statePath = join(dirname(dir), 'state_5.sqlite')
-  const historyPath = join(dirname(dir), 'thread_history_1.sqlite')
+/** Read the Codex databases in `dbDir` (the Mac's own), or a copy of them (sealed). */
+function withDatabases<T>(dbDir: string, read: (state: DatabaseSync, history: DatabaseSync) => T): T | undefined {
+  const sealed = dbDir.endsWith(`/${SEALED_DB_DIR}`)
+  const at = sealed ? sealedCopy(dbDir) : dbDir
+  if (!at) return
+  const statePath = join(at, DB_FILES[0])
+  const historyPath = join(at, DB_FILES[1])
   if (!existsSync(statePath) || !existsSync(historyPath)) return
   let state: DatabaseSync | undefined
   let history: DatabaseSync | undefined
@@ -25,6 +76,7 @@ function withDatabases<T>(dir: string, read: (state: DatabaseSync, history: Data
     return read(state, history)
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ERR_SQLITE_ERROR') throw e
+    if (sealed) return void dropCopy(dbDir)
     console.warn('Could not read Codex SQLite history; falling back to rollout files', e)
   } finally {
     history?.close()
@@ -32,8 +84,8 @@ function withDatabases<T>(dir: string, read: (state: DatabaseSync, history: Data
   }
 }
 
-function scanDatabase(dir: string): HistoryInfo[] {
-  return withDatabases(dir, (state, history) => {
+function scanDatabase(dbDir: string): HistoryInfo[] {
+  return withDatabases(dbDir, (state, history) => {
     const counts = new Map(history.prepare(`
       SELECT thread_id, count(*) AS count FROM thread_items
       WHERE item_type IN ('userMessage', 'agentMessage') GROUP BY thread_id
@@ -60,8 +112,8 @@ function scanDatabase(dir: string): HistoryInfo[] {
   }) ?? []
 }
 
-function readDatabaseTranscript(dir: string, id: string): TranscriptEntry[] | undefined {
-  return withDatabases(dir, (state, history) => {
+function readDatabaseTranscript(dbDir: string, id: string): TranscriptEntry[] | undefined {
+  return withDatabases(dbDir, (state, history) => {
     if (!state.prepare("SELECT 1 FROM threads WHERE id = ? AND history_mode = 'paginated'").get(id.slice(6))) return
     return history.prepare(`
       SELECT item_json, created_at_ms FROM thread_items
@@ -90,7 +142,7 @@ export function watchCodexHistory(dir: string, onChange: () => void): () => void
     clearTimeout(timer)
     timer = setTimeout(onChange, 300)
   }
-  const paths = ['state_5.sqlite', 'thread_history_1.sqlite'].flatMap((f) => [join(dirname(dir), f), join(dirname(dir), f + '-wal')])
+  const paths = dbDirs(dir).flatMap((d) => DB_FILES.flatMap((f) => [join(d, f), join(d, f + '-wal')]))
   // watchFile also notices databases created after startup, without watching all of CODEX_HOME recursively.
   for (const path of paths) watchFile(path, { interval: 1000 }, changed)
   return () => {
@@ -210,15 +262,23 @@ export async function scanCodexHistory(dir: string, cache: HistoryCache = new Ma
     }
   }
   for (const path of cache.keys()) if (!seen.has(path)) cache.delete(path)
-  // A remaining rollout can be an old snapshot of a migrated conversation: SQLite wins.
-  for (const session of scanDatabase(dir)) byId.set(session.id, session)
+  // A remaining rollout can be an old snapshot of a migrated conversation: SQLite wins. Then the newest of the
+  // Mac's and the sealed databases (a session is in one of them only, unless its sealed setting changed).
+  const fromDb = new Map<string, HistoryInfo>()
+  for (const session of dbDirs(dir).flatMap(scanDatabase)) {
+    const prev = fromDb.get(session.id)
+    if (!prev || session.lastActiveAt > prev.lastActiveAt) fromDb.set(session.id, session)
+  }
+  for (const session of fromDb.values()) byId.set(session.id, session)
   return [...byId.values()]
 }
 
 export async function readCodexTranscript(dir: string, id: string): Promise<TranscriptEntry[]> {
   if (!ID.test(id)) return []
-  const stored = readDatabaseTranscript(dir, id)
-  if (stored !== undefined) return stored
+  for (const dbDir of dbDirs(dir)) {
+    const stored = readDatabaseTranscript(dbDir, id)
+    if (stored !== undefined) return stored
+  }
   for (const file of await files(dir)) {
     if (file.id !== id) continue
     const text = await readFile(file.path, 'utf8').catch(() => undefined)
