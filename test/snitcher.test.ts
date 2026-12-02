@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest'
 
 vi.mock('electron', () => ({}))
-const { findToken, isDue, isSnitcherRemote, sh, tokenExpired } = await import('../src/main/snitcher')
+const { findToken, isDue, isSnitcherRemote, missingHosts, sh, tokenExpired } = await import('../src/main/snitcher')
 
 test('isSnitcherRemote: https and ssh remotes of mlippens/snitcher only', () => {
   expect(isSnitcherRemote('https://github.com/mlippens/snitcher.git')).toBe(true)
@@ -35,4 +35,10 @@ test('findToken: the token in colored terminal output', () => {
   const tok = 'sk-ant-oat01-' + 'Ab3_-'.repeat(20)
   expect(findToken(`\x1b[32m✓ Token created\x1b[0m\r\n\x1b[1m${tok}\x1b[22m\r\nStore it securely`)).toBe(tok)
   expect(findToken('Opening browser…\r\nPaste code here:')).toBeUndefined()
+})
+
+test('missingHosts: the Codex hosts the allowlist does not let through', () => {
+  expect(missingHosts('^api\\.anthropic\\.com$\n^platform\\.claude\\.com$\n')).toEqual(['api.openai.com', 'chatgpt.com', 'auth.openai.com'])
+  expect(missingHosts('^API\\.openai\\.com$\n# ^chatgpt\\.com$\n[broken\n^chatgpt\\.com$\n')).toEqual(['auth.openai.com'])
+  expect(missingHosts('openai\\.com$\nchatgpt')).toEqual([])
 })

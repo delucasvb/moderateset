@@ -17,6 +17,7 @@ test('model and effort are optional Codex-only fields with native defaults', asy
     expect(render('claude')).not.toContain('<span>Model</span>')
     expect(render('claude')).not.toContain('<span>Effort</span>')
     expect(render('claude')).toContain('Sealed with snitcher')
-    expect(codex).not.toContain('Sealed with snitcher')
+    expect(codex).toContain('Sealed with snitcher')
+    expect(codex).toContain('Codex runs in a podman container')
   } finally { vi.unstubAllGlobals() }
 })

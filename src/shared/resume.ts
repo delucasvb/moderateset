@@ -20,12 +20,13 @@ const codexNotifications = [
   'tui.notification_condition="always"',
 ].map((value) => ` -c ${shellQuote(value)}`).join('')
 
-/** snitcher's launcher for Claude Code; install.sh always links it here. */
+/** snitcher's launchers for Claude Code and Codex; install.sh always links them here. */
 export const SNITCHER_CLAUDE = '~/.local/bin/snitcher-claude'
+export const SNITCHER_CODEX = '~/.local/bin/snitcher-codex'
 
 /**
  * The command prefixes (`codexCommand`, `claudeBin`) are trusted configuration; prompt and id are always shell-quoted.
- * `claudeBin` is snitcher's launcher for a sealed session.
+ * For a sealed session they are snitcher's launchers.
  */
 export function sessionCommand(id: string, isNew = false, prompt?: string, codexCommand = 'codex', terminalNotifications = false, codex?: CodexOptions, claudeBin = 'claude'): string {
   const opening = prompt ? ` -- ${shellQuote(prompt)}` : ''
@@ -38,6 +39,6 @@ export function sessionCommand(id: string, isNew = false, prompt?: string, codex
   return `${claudeBin}${terminalNotifications ? ` --settings ${claudeNotifications}` : ''} ${isNew ? '--session-id' : '--resume'} ${shellQuote(id)}${isNew ? opening : ''}`
 }
 
-/** Sealed only applies to Claude Code sessions. */
+/** A sealed session resumes through snitcher, so the configured Codex command doesn't apply (snitcher runs its own codex). */
 export const resumeCommand = (cwd: string, id: string, codexCommand = 'codex', sealed = false): string =>
-  `cd ${shellQuote(cwd)} && ${sessionCommand(id, false, undefined, codexCommand, false, undefined, sealed ? SNITCHER_CLAUDE : 'claude')}`
+  `cd ${shellQuote(cwd)} && ${sessionCommand(id, false, undefined, sealed ? SNITCHER_CODEX : codexCommand, false, undefined, sealed ? SNITCHER_CLAUDE : 'claude')}`

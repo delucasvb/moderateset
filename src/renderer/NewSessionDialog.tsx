@@ -9,7 +9,7 @@ interface Props {
   /** Folder to start with, e.g. the last one used. */
   initialFolder: string
   initialProvider: Provider
-  /** Whether "Sealed" starts ticked (Claude Code only). */
+  /** Whether "Sealed" starts ticked. */
   sealedByDefault: boolean
   /** Folders of existing sessions, most recent first; suggested when they match what's typed. */
   recentFolders: string[]
@@ -141,16 +141,11 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
             />
             <div className="hint">⌘↩ to start.{provider === 'claude' && ' / at the start suggests commands.'}</div>
           </div>
-          {/* ponytail: snitcher seals Claude Code only, for now. */}
-          {provider === 'claude' && (
-            <>
-              <label className="check">
-                <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
-                <span>Sealed with snitcher</span>
-              </label>
-              <div className="hint">Claude Code runs in a podman container that sees only this folder and reaches only allowed hosts.</div>
-            </>
-          )}
+          <label className="check">
+            <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
+            <span>Sealed with snitcher</span>
+          </label>
+          <div className="hint">{providerName(provider)} runs in a podman container that sees only this folder and reaches only allowed hosts.</div>
           {quickName !== undefined && (
             <div className="field save-quick">
               <span>Quick start name</span>

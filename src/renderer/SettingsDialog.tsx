@@ -157,7 +157,7 @@ function Snitcher({ sealedByDefault, onChange }: { sealedByDefault: boolean; onC
         {busy ? 'Working…' : [st?.message, st?.checkedAt && `Checked ${new Date(st.checkedAt).toLocaleString()}`].filter(Boolean).join(' · ') || 'The folder of snitcher’s git clone. Once a day Moderateset pulls it and runs install.sh.'}
       </div>
       <div className="hint">
-        The container can’t read your Mac’s login (it’s in the Keychain), so sealed sessions log in with a long-lived token from <code>claude setup-token</code>. Without a valid one, a sealed start gets one for you.
+        The container can’t read your Mac’s login (it’s in the Keychain), so sealed Claude Code sessions log in with a long-lived token from <code>claude setup-token</code>. Without a valid one, a sealed start gets one for you. Sealed Codex sessions use Codex’s own login file (<code>~/.codex/auth.json</code>).
         {st?.tokenSavedAt && ` Token saved ${new Date(st.tokenSavedAt).toLocaleDateString()}; it lasts a year.`}
       </div>
     </div>
@@ -262,12 +262,10 @@ function QuickStartRow({ q, sealedByDefault, recentFolders, shortcut, onChange, 
         placeholder="Opening prompt or /command (optional)"
       />
       {placeholders(prompt).length > 0 && <div className="hint">Asks for: {placeholders(prompt).join(', ')}</div>}
-      {q.provider !== 'codex' && (
-        <label className="check">
-          <input type="checkbox" checked={q.sealed ?? sealedByDefault} onChange={(e) => onChange({ sealed: e.target.checked })} />
-          <span>Sealed with snitcher</span>
-        </label>
-      )}
+      <label className="check">
+        <input type="checkbox" checked={q.sealed ?? sealedByDefault} onChange={(e) => onChange({ sealed: e.target.checked })} />
+        <span>Sealed with snitcher</span>
+      </label>
     </div>
   )
 }

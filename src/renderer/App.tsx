@@ -345,9 +345,9 @@ export function App() {
     const i = sp.activeShell ? sp.shells.indexOf(sp.activeShell) : -1
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
-  /** Start a fresh session in a new tab. False if the folder doesn't exist. Only Claude Code is sealed. */
+  /** Start a fresh session in a new tab. False if the folder doesn't exist. */
   const startSession = async (folder: string, prompt: string, provider: Provider = 'claude', codex: CodexOptions | undefined, sealed: boolean) => {
-    const id = await api.newSession(folder, prompt, provider, codex, sealed && provider === 'claude')
+    const id = await api.newSession(folder, prompt, provider, codex, sealed)
     if (!id) return false
     rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it

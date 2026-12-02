@@ -54,7 +54,7 @@ export function openPty(
   prompt?: string,
   codexCommand = 'codex',
   codex?: CodexOptions,
-  /** Run sealed with snitcher (Claude Code only). The token goes in through the environment, never the command line. */
+  /** Run sealed with snitcher's launcher for the agent. The token goes in through the environment, never the command line. */
   snitcher?: Sealed,
 ): boolean {
   if (ptys.has(termId)) return true
@@ -70,9 +70,11 @@ export function openPty(
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
   const shell = process.env.SHELL || '/bin/zsh'
   const isCodex = sessionId.startsWith('codex:')
-  const sealedWith = isCodex ? undefined : snitcher
+  const sealedWith = kind === 'shell' ? undefined : snitcher
   const path = sealedWith ? `export PATH=${shellQuote(sealedWith.bashDir)}:"$PATH"; ` : ''
-  const command = sessionCommand(sessionId, kind === 'new', prompt, codexCommand, true, codex, sealedWith ? shellQuote(sealedWith.launcher) : 'claude')
+  // Sealed: snitcher runs the agent in its container (its own codex, not the configured command).
+  const launcher = sealedWith && shellQuote(sealedWith.launcher)
+  const command = sessionCommand(sessionId, kind === 'new', prompt, launcher ?? codexCommand, true, codex, launcher ?? 'claude')
   const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `${path}exec ${command}`]
   const childEnv = env()
   // shortcut: Codex has no --session-id; use its originator marker until it offers a public launch id.
@@ -81,7 +83,7 @@ export function openPty(
   // Mouse clicks off: Claude Code keeps the wheel, and a drag selects in the terminal (Cmd+C copies). With them on, it also
   // asks for every mouse move, and each report clears xterm's selection.
   if (kind !== 'shell' && !isCodex) Object.assign(childEnv, { CLAUDE_CODE_NO_FLICKER: '1', CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' })
-  if (sealedWith) childEnv.CLAUDE_CODE_OAUTH_TOKEN = sealedWith.oauthToken
+  if (sealedWith?.oauthToken) childEnv.CLAUDE_CODE_OAUTH_TOKEN = sealedWith.oauthToken
   const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: childEnv })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
@@ -113,6 +115,7 @@ export async function openSealedPty(
   rows: number,
   on: PtyEvents,
   prompt: string | undefined,
+  codex: CodexOptions | undefined,
   ready: (term: Terminal) => Promise<Sealed>,
 ): Promise<void> {
   if (ptys.has(termId) || waiting.has(termId)) return
@@ -145,7 +148,7 @@ export async function openSealedPty(
     const sealedWith = await ready({ say, run })
     if (waiting.get(termId) !== size) return
     waiting.delete(termId)
-    openPty(termId, sessionId, kind, cwd, size.cols, size.rows, on, prompt, undefined, undefined, sealedWith)
+    openPty(termId, sessionId, kind, cwd, size.cols, size.rows, on, prompt, undefined, codex, sealedWith)
   } catch (e) {
     say(`\n\x1b[31m${e instanceof Error ? e.message : String(e)}\x1b[0m\n`)
     if (waiting.get(termId) !== size) return

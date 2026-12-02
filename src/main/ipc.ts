@@ -276,7 +276,7 @@ export async function setupIpc(
   const pendingStarts = new Map<string, { prompt?: string; codex?: CodexOptions }>()
   ipcMain.handle('codex:models', () => listCodexModels(settings.codexHistoryDir))
 
-  /** A new session in an existing folder, started by its terminal (with the opening prompt, if any). Only Claude Code is sealed. */
+  /** A new session in an existing folder, started by its terminal (with the opening prompt, if any). */
   function createSession(cwd: string, prompt: string, provider: Provider, codex: CodexOptions | undefined, sealed: boolean): string {
     const n: NewSession = { id: `${provider === 'codex' ? 'codex:' : ''}${randomUUID()}`, provider, cwd: resolve(cwd), createdAt: new Date().toISOString() }
     if (prompt) {
@@ -284,7 +284,7 @@ export async function setupIpc(
     }
     pendingStarts.set(n.id, { prompt: prompt || undefined, codex })
     fresh.set(n.id, n)
-    meta[n.id] = { ...meta[n.id], status: 'In Progress', ...(sealed && provider === 'claude' && { sealed: true }) } // new work; existing sessions default to Parked
+    meta[n.id] = { ...meta[n.id], status: 'In Progress', ...(sealed && { sealed: true }) } // new work; existing sessions default to Parked
     scheduleSave()
     push()
     return n.id
@@ -435,10 +435,11 @@ export async function setupIpc(
     const cwd = kind === 'shell' ? shellFolder(h.cwd, h.lastCwd) : h.cwd
     const size = [Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24] as const
     const on = { data: (sid: string, data: string) => send('pty:data', sid, data), exit: (sid: string, code: number) => send('pty:exit', sid, code) }
-    // Shells always run on the Mac; only Claude Code is sealed.
-    if (kind !== 'shell' && meta[h.id]?.sealed && !h.id.startsWith('codex:')) {
+    // Shells always run on the Mac; only the agent is sealed.
+    if (kind !== 'shell' && meta[h.id]?.sealed) {
       pendingStarts.delete(h.id)
-      void openSealedPty(termId, h.id, kind, cwd, ...size, on, options?.prompt, snitcher.ready)
+      const provider = h.id.startsWith('codex:') ? 'codex' : 'claude'
+      void openSealedPty(termId, h.id, kind, cwd, ...size, on, options?.prompt, options?.codex, (t) => snitcher.ready(t, provider))
       return true
     }
     try {

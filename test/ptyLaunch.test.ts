@@ -55,3 +55,17 @@ test('new Codex launch forwards the selected model and effort along with notific
   openPty(ID, ID, 'new', '/repo', 80, 24, events, 'hello', 'caveman codex', { model: 'chosen-model', effort: 'xhigh' })
   expect(vi.mocked(spawn).mock.calls[0][1]).toEqual(['-l', '-i', '-c', expect.stringContaining(" --model 'chosen-model' -c 'model_reasoning_effort=\"xhigh\"' -- 'hello'")])
 })
+
+test('sealed launches go through snitcher: Codex without the configured command or a token, Claude Code with its token', () => {
+  const sealed = (oauthToken?: string) => ({ launcher: '/h/.local/bin/snitcher-x', bashDir: '/opt/bash dir', oauthToken })
+  openPty(ID, ID, 'new', '/repo', 80, 24, events, 'hi', 'caveman codex', { effort: 'low' }, sealed())
+  const [, args, opts] = vi.mocked(spawn).mock.lastCall!
+  expect(args[3]).toMatch(/^export PATH='\/opt\/bash dir':"\$PATH"; exec '\/h\/\.local\/bin\/snitcher-x' --no-daemon .*-c 'model_reasoning_effort="low"' -- 'hi'$/)
+  expect(opts.env).toMatchObject({ CODEX_INTERNAL_ORIGINATOR_OVERRIDE: `moderateset-${ID.slice(6)}` })
+  expect(opts.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
+
+  openPty('claude-id', 'claude-id', 'resume', '/repo', 80, 24, events, undefined, undefined, undefined, sealed('tok'))
+  const [, claudeArgs, claudeOpts] = vi.mocked(spawn).mock.lastCall!
+  expect(claudeArgs[3]).toMatch(/exec '\/h\/\.local\/bin\/snitcher-x' --settings .* --resume 'claude-id'$/)
+  expect(claudeOpts.env).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: 'tok' })
+})

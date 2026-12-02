@@ -52,5 +52,5 @@ test('Claude hooks emit the app notification without changing the hook decision'
 
 test('a sealed session resumes through snitcher', () => {
   expect(resumeCommand('/a', 'x', 'codex', true)).toBe("cd '/a' && ~/.local/bin/snitcher-claude --resume 'x'")
-  expect(resumeCommand('/a', 'codex:x', 'codex', true)).toBe("cd '/a' && codex --no-daemon resume 'x'")
+  expect(resumeCommand('/a', 'codex:x', 'caveman codex', true)).toBe("cd '/a' && ~/.local/bin/snitcher-codex --no-daemon resume 'x'")
 })

@@ -1,15 +1,19 @@
-// Snitcher (github.com/mlippens/snitcher) runs Claude Code sealed in a podman container. This module asks where its
+// Snitcher (github.com/mlippens/snitcher) runs Claude Code or Codex sealed in a podman container. This module asks where its
 // git clone lives (or installs it), keeps it up to date (pull, then install.sh), and gets podman ready before a sealed start.
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { dialog, ipcMain, safeStorage, type BrowserWindow, type MessageBoxOptions } from 'electron'
-import type { Settings, SnitcherStatus } from '../shared/types'
+import type { Provider, Settings, SnitcherStatus } from '../shared/types'
 
 const REPO = 'https://github.com/mlippens/snitcher.git'
-/** install.sh always links the launcher here. */
+/** install.sh always links the launchers here. */
 const LAUNCHER = join(homedir(), '.local', 'bin', 'snitcher-claude')
+const CODEX_LAUNCHER = join(homedir(), '.local', 'bin', 'snitcher-codex')
+/** Hosts sealed Codex needs: its API, the ChatGPT backend (ChatGPT login) and the login refresh. */
+export const CODEX_HOSTS = ['api.openai.com', 'chatgpt.com', 'auth.openai.com']
 const HOUR = 3600_000
 const DAY = 24 * HOUR
 /** `claude setup-token` tokens last a year; renew a day early. */
@@ -24,6 +28,18 @@ export const tokenExpired = (savedAt: string | undefined, now: number) => !!save
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g
 /** The token in the terminal output of `claude setup-token`. */
 export const findToken = (out: string) => out.replace(ANSI, '').match(/sk-ant-oat\d+-[\w-]{20,}/)?.[0]
+
+/** The Codex hosts that snitcher's allowlist (one extended regex per line, matched without case, as tinyproxy does) does not let through. */
+export function missingHosts(filter: string, hosts = CODEX_HOSTS): string[] {
+  const rules = filter.split('\n').flatMap((l) => {
+    try {
+      return l.trim() && !l.trim().startsWith('#') ? [new RegExp(l.trim(), 'i')] : []
+    } catch {
+      return []
+    }
+  })
+  return hosts.filter((h) => !rules.some((r) => r.test(h)))
+}
 
 /**
  * Run a script in the user's login shell, so PATH has Homebrew's tools also when the app starts from Finder.
@@ -44,11 +60,12 @@ export function sh(script: string, env: Record<string, string> = {}, out?: (text
   })
 }
 
-/** What a sealed terminal needs: snitcher's launcher, a folder with bash ≥ 4.4 for PATH, and the login token. */
+/** What a sealed terminal needs: snitcher's launcher for its agent, a folder with bash ≥ 4.4 for PATH, and (Claude Code) the login token. */
 export interface Sealed {
   launcher: string
   bashDir: string
-  oauthToken: string
+  /** Claude Code only. Codex logs in with ~/.codex/auth.json, which the container shares. */
+  oauthToken?: string
 }
 
 /** The terminal a sealed start shows in: print progress there, or run a command in it (the user can type). */
@@ -181,7 +198,7 @@ export function setupSnitcher(deps: {
       message: installed ? 'Where is snitcher’s git clone?' : 'Install snitcher?',
       detail: installed
         ? 'Moderateset keeps snitcher up to date: once a day it pulls the clone and runs install.sh. Skip to update it yourself (you can set the folder later in Settings).'
-        : `Sealed sessions run Claude Code in a podman container with snitcher. Choose a folder for its git clone (${REPO}); install.sh then installs it in ~/.local.`,
+        : `Sealed sessions run Claude Code or Codex in a podman container with snitcher. Choose a folder for its git clone (${REPO}); install.sh then installs it in ~/.local.`,
     })
     if (r === 0) await chooseDir()
     else if (installed) deps.save({ snitcherDir: null })
@@ -208,25 +225,48 @@ export function setupSnitcher(deps: {
     return t
   }
 
-  async function prepare(term: Terminal): Promise<Sealed> {
+  /** Sealed Codex: snitcher with snitcher-codex, Codex's login in a file the container can read, and its hosts on the allowlist. */
+  async function codexReady() {
+    if (!existsSync(CODEX_LAUNCHER)) throw new Error('This snitcher can’t run Codex (no ~/.local/bin/snitcher-codex). Update snitcher in Settings › Snitcher.')
+    const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
+    if (!existsSync(join(codexHome, 'auth.json')))
+      throw new Error(`Sealed Codex logs in with ${join(codexHome, 'auth.json')}, and there is none. Codex keeps its login in the Keychain or is not logged in: set cli_auth_credentials_store = "file" in its config.toml, and log in with \`codex login\`.`)
+    const filterFile = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'snitcher', 'tinyproxy-filter')
+    const missing = missingHosts(await readFile(filterFile, 'utf8').catch(() => ''))
+    if (missing.length)
+      throw new Error(`Snitcher's allowlist (${filterFile}) blocks ${missing.join(', ')}, which Codex needs. Add these lines to it:\n${missing.map((h) => `^${h.replaceAll('.', '\\.')}$`).join('\n')}`)
+  }
+
+  async function prepare(term: Terminal, provider: Provider): Promise<Sealed> {
     const { say } = term
     await queue // never start while install.sh replaces the scripts
     if (deps.settings().snitcherDir === undefined) await askDir()
     if (!existsSync(LAUNCHER)) throw new Error(`Snitcher is not installed${message ? ` (${message})` : ''}. Set it up in Settings › Snitcher.`)
-    // The Mac's own login lives in the Keychain, out of the container's reach; copying it would log the Mac out
-    // (refresh tokens work only once). A long-lived token logs the container in instead.
-    const current = tokenExpired(deps.settings().snitcherTokenSavedAt, Date.now()) ? undefined : token()
-    const oauthToken = current ?? (await newToken(term))
+    let oauthToken: string | undefined
+    if (provider === 'codex') await codexReady()
+    else {
+      // The Mac's own login lives in the Keychain, out of the container's reach; copying it would log the Mac out
+      // (refresh tokens work only once). A long-lived token logs the container in instead.
+      const current = tokenExpired(deps.settings().snitcherTokenSavedAt, Date.now()) ? undefined : token()
+      oauthToken = current ?? (await newToken(term))
+    }
     const bash = await sh(FIND_BASH)
     if (bash.code) throw new Error('Snitcher needs bash 4.4 or newer (macOS has 3.2). Install it with: brew install bash')
     say('Checking the podman machine…\n')
     if ((await sh(MACHINE, {}, say)).code) throw new Error('The podman machine is not ready (see above).')
-    return { launcher: LAUNCHER, bashDir: lastLine(bash.out), oauthToken }
+    return { launcher: provider === 'codex' ? CODEX_LAUNCHER : LAUNCHER, bashDir: lastLine(bash.out), oauthToken }
   }
-  // ponytail: tabs that start together share one check; only the first tab shows its progress.
-  let preparing: Promise<Sealed> | undefined
-  /** Get everything ready for a sealed start; rejects with what to fix. */
-  const ready = (term: Terminal) => (preparing ??= prepare(term).finally(() => (preparing = undefined)))
+  // ponytail: tabs of one agent that start together share one check; only the first tab shows its progress.
+  const preparing = new Map<Provider, Promise<Sealed>>()
+  /** Get everything ready for a sealed start of `provider`; rejects with what to fix. */
+  const ready = (term: Terminal, provider: Provider) => {
+    let p = preparing.get(provider)
+    if (!p) {
+      p = prepare(term, provider).finally(() => preparing.delete(provider))
+      preparing.set(provider, p)
+    }
+    return p
+  }
 
   ipcMain.handle('snitcher:status', status)
   ipcMain.handle('snitcher:chooseDir', chooseDir)

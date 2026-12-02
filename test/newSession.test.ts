@@ -40,10 +40,10 @@ test('IPC keeps Codex choices through a shell launch and a failed start, then co
     const claudeId = await invoke('session:new', dir, '', 'claude', { model: 'ignored', effort: 'ultra' })
     await invoke('pty:open', claudeId, 80, 24)
     expect(vi.mocked(openPty).mock.lastCall?.[9]).toBeUndefined()
-    // snitcher seals Claude Code only: a sealed Codex start runs unsealed.
-    const sealedCodex = await invoke('session:new', dir, '', 'codex', undefined, true)
+    // Both agents run sealed through snitcher, with their own checks; Codex keeps its launch options.
+    const sealedCodex = await invoke('session:new', dir, 'hi', 'codex', { effort: 'low' }, true)
     await invoke('pty:open', sealedCodex, 80, 24)
-    expect(vi.mocked(openPty).mock.lastCall?.[1]).toBe(sealedCodex)
+    expect(vi.mocked(openSealedPty).mock.lastCall?.slice(1, 9)).toMatchObject([sealedCodex, 'new', expect.any(String), 80, 24, expect.anything(), 'hi', { effort: 'low' }])
     const sealedClaude = await invoke('session:new', dir, '', 'claude', undefined, true)
     await invoke('pty:open', sealedClaude, 80, 24)
     expect(vi.mocked(openSealedPty).mock.lastCall?.[1]).toBe(sealedClaude)
