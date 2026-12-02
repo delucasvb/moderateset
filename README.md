@@ -44,3 +44,7 @@ A sealed session runs its agent in a podman container with [snitcher](https://gi
 Before each sealed Codex start, Moderateset makes sure that these are done.
 
 A sealed Codex session keeps its history in `~/.codex/snitcher`, apart from the Mac's Codex databases (SQLite can't be shared safely between the Mac and the podman VM). Moderateset shows both. But `codex resume` in a Mac terminal doesn't find a sealed session, so resume it from Moderateset, or with its Copy Resume Command (which runs `snitcher-codex`). For the same reason, Sealed can't be changed on an existing Codex session.
+
+## License
+
+MIT, see `LICENSE`. You can use, change and share the code, also in your own projects, if you keep the copyright notice and the license text. There is no warranty.

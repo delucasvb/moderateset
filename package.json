@@ -2,6 +2,8 @@
   "name": "moderateset",
   "version": "0.1.1",
   "private": true,
+  "license": "MIT",
+  "author": "Lucas Vander Beken",
   "description": "Browse, label and resume Claude Code and Codex sessions",
   "main": "out/main/index.js",
   "scripts": {
