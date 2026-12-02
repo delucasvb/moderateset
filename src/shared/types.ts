@@ -35,6 +35,8 @@ export interface ReviewSetup {
   base: string
   model?: (typeof REVIEW_MODELS)[number]
   effort?: (typeof REVIEW_EFFORTS)[number]
+  /** When this review started (ms), set by the app: a new review clears the Desk. */
+  started?: number
 }
 
 /** Prefill of the Review dialog. */
@@ -45,6 +47,19 @@ export interface ReviewDefaults {
   from: string
   /** Changed files that are not committed: the review sees commits only. */
   uncommitted: number
+  /** The review already in the session's folder, if any. */
+  existing?: ExistingReview
+}
+
+export interface ExistingReview {
+  round: number
+  comments: number
+  /** Comments you decided on (or wrote). */
+  decided: number
+  /** When review.json was last written (ms). */
+  at: number
+  /** The branch has commits after the reviewed head. */
+  outdated: boolean
 }
 
 /** Facts read from one Claude Code session file. */
@@ -297,8 +312,11 @@ export interface Api {
   review: {
     /** Prefill of the Review dialog for a session. Undefined if the session has no folder. */
     defaults(sessionId: string): Promise<ReviewDefaults | undefined>
-    /** Put the session under review (the renderer then types the review command). False if it cannot. */
-    start(sessionId: string, setup: ReviewSetup): Promise<boolean>
+    /**
+     * Put the session under review. `fresh`: delete the review files of an earlier review first (the renderer then
+     * types the review command); else the Desk opens the review in the folder. False if it cannot.
+     */
+    start(sessionId: string, setup: ReviewSetup, fresh: boolean): Promise<boolean>
     /** End the review: the tab shows Claude Code alone again. The review files stay. */
     stop(sessionId: string): Promise<void>
     /** The review of a session under review, and your state for it. Starts watching its review.json. */

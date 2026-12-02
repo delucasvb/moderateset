@@ -202,13 +202,24 @@ export function protoApi(real: Api): Api {
     showSessionMenu: () => {},
     showTabMenu: () => {},
     review: {
-      defaults: async () => ({ base: 'origin/master', from: 'MR !12830', uncommitted: 2 }),
-      start: async (sessionId, setup) => {
+      defaults: async (sessionId) => {
+        const r = reviews.get(sessionId)
+        const existing = r && {
+          round: r.review.round,
+          comments: r.review.comments.length + r.state.mine.length,
+          decided: Object.keys(r.state.decisions).length,
+          at: Date.now() - 3 * 3600_000,
+          outdated: true,
+        }
+        return { base: 'origin/master', from: 'MR !12830', uncommitted: 2, ...(existing && { existing }) }
+      },
+      start: async (sessionId, setup, fresh) => {
         const s = sessions.find((x) => x.id === sessionId)
         const clean = cleanSetup(setup)
         if (!s || !clean) return false
-        s.review = clean
-        reviews.delete(sessionId) // the review appears once the fake terminal gets the /review-mr line
+        s.review = { ...clean, ...(fresh ? { started: Date.now() } : s.review?.started && { started: s.review.started }) }
+        if (fresh) reviews.delete(sessionId) // the new review appears once the fake terminal gets the /review-mr line
+        reviewCbs.forEach((cb) => cb(sessionId))
         changedSessions()
         return true
       },

@@ -1,9 +1,9 @@
 // Review Desk files in the folder of a session under review: review.json (written by the review-mr skill, read only here),
 // review-state.json and COMMENTS.md (written here). See SPEC.md → Review Desk.
 import { execFile } from 'node:child_process'
-import { readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Review, ReviewAxis, ReviewComment, ReviewDecision, ReviewDefaults, ReviewResult, ReviewState, Severity } from '../shared/types'
+import type { ExistingReview, Review, ReviewAxis, ReviewComment, ReviewDecision, ReviewDefaults, ReviewResult, ReviewState, Severity } from '../shared/types'
 import { shellQuote } from '../shared/resume'
 import { sh } from './snitcher'
 
@@ -202,10 +202,29 @@ async function mrTarget(cwd: string): Promise<{ base: string; iid: number } | un
 
 const REVIEW_FILES = new Set([REVIEW_FILE, STATE_FILE, COMMENTS_FILE, 'REVIEW.md', 'REPLIES.md'])
 
-/** Prefill of the Review dialog: the MR's target, else the default branch; and the files the review won't see. */
+/** The review already in the folder: how far it got, and whether the branch moved on since. */
+async function existingReview(cwd: string): Promise<ExistingReview | undefined> {
+  const { review, state } = await readReview(cwd)
+  if (!review) return undefined
+  const [head, at] = await Promise.all([git(cwd, 'rev-parse', 'HEAD'), stat(join(cwd, REVIEW_FILE)).then((s) => s.mtimeMs)])
+  return {
+    round: review.round,
+    comments: review.comments.length + state.mine.length,
+    decided: Object.keys(state.decisions).length,
+    at,
+    outdated: !!head && !head.startsWith(review.sha) && !review.sha.startsWith(head),
+  }
+}
+
+/** Prefill of the Review dialog: the MR's target, else the default branch; the files the review won't see; an earlier review. */
 export async function reviewDefaults(cwd: string): Promise<ReviewDefaults> {
-  const [mr, status] = await Promise.all([mrTarget(cwd), git(cwd, 'status', '--porcelain')])
+  const [mr, status, existing] = await Promise.all([mrTarget(cwd), git(cwd, 'status', '--porcelain'), existingReview(cwd).catch(() => undefined)])
   const uncommitted = status.split('\n').filter((l) => l.trim() && !REVIEW_FILES.has(l.slice(3).trim())).length
-  if (mr) return { base: mr.base, from: `MR !${mr.iid}`, uncommitted }
-  return { base: await defaultBranch(cwd), from: 'default branch', uncommitted }
+  const base = mr ? { base: mr.base, from: `MR !${mr.iid}` } : { base: await defaultBranch(cwd), from: 'default branch' }
+  return { ...base, uncommitted, ...(existing && { existing }) }
+}
+
+/** Delete an earlier review, so a new one starts clean. Only the review files; REVIEW.md is overwritten by the skill. */
+export async function clearReview(cwd: string): Promise<void> {
+  await Promise.all([REVIEW_FILE, STATE_FILE, COMMENTS_FILE, 'REPLIES.md'].map((f) => rm(join(cwd, f), { force: true })))
 }

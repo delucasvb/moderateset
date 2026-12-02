@@ -321,3 +321,8 @@ button.n:hover { color: var(--status-in-progress); text-decoration: underline; }
 @keyframes desk-spin { to { transform: rotate(360deg); } }
 .desk-foot { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--bg-details); }
 .desk :is(.desk-head, .desk-foot, .desk-banner) .spacer, .desk-actions .spacer { flex-grow: 1; }
+/* Review dialog: the review already in the folder */
+.review-found { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border-input); border-radius: 8px; background: var(--bg-input); }
+.review-found-title { font-size: 13px; font-weight: 600; }
+.review-found.replaced .review-found-title { color: var(--status-parked); }
+.review-found .desk-link { align-self: flex-start; margin-top: 4px; }

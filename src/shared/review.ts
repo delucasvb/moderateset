@@ -10,7 +10,8 @@ export function cleanSetup(v: unknown): ReviewSetup | undefined {
   if (!BASE.test(base)) return undefined
   const model = REVIEW_MODELS.find((m) => m === o.model)
   const effort = REVIEW_EFFORTS.find((e) => e === o.effort)
-  return { base, ...(model && { model }), ...(effort && { effort }) }
+  const started = typeof o.started === 'number' && Number.isInteger(o.started) && o.started > 0 ? o.started : undefined
+  return { base, ...(model && { model }), ...(effort && { effort }), ...(started && { started }) }
 }
 
 /** The command for the first review, a next round, or a full review. */

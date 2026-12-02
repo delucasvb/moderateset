@@ -444,19 +444,22 @@ export function App() {
     if (!s || cannotResume(s)) return showToast('Cannot review this session', 'It needs its folder and at least one prompt.')
     setReviewFor(s)
   }
-  /** The session reviews its own work: its Claude Code runs /review-mr, whose subagents do the review. */
-  const startReview = async (id: string, setup: ReviewSetup) => {
-    if (!(await api.review.start(id, setup))) return showToast('Cannot start a review', 'The session needs its folder.')
+  /**
+   * The session reviews its own work: its Claude Code runs /review-mr, whose subagents do the review.
+   * Not `fresh`: continue the review already in its folder; nothing is typed.
+   */
+  const startReview = async (id: string, setup: ReviewSetup, fresh: boolean) => {
+    if (!(await api.review.start(id, setup, fresh))) return showToast('Cannot start a review', 'The session needs its folder.')
     setSessions(await api.listSessions())
     const term = spaces[id]?.term ?? id
     const command = reviewCommand(setup, 'start')
     select(id)
     if (isRunning(id)) {
-      typeInto(term, command, true)
+      if (fresh) typeInto(term, command, true)
       return focusTerm(term)
     }
     play(id)
-    whenStarted(term, lastOutputOf, () => typeInto(term, command, true))
+    if (fresh) whenStarted(term, lastOutputOf, () => typeInto(term, command, true))
   }
 
   // Re-subscribed each render so handlers see current state.
@@ -659,7 +662,7 @@ export function App() {
         />
       )}
       {reviewFor && (
-        <ReviewDialog key={reviewFor.id} session={reviewFor} onStart={(setup) => void startReview(reviewFor.id, setup)} onClose={() => setReviewFor(undefined)} />
+        <ReviewDialog key={reviewFor.id} session={reviewFor} onStart={(setup, fresh) => void startReview(reviewFor.id, setup, fresh)} onClose={() => setReviewFor(undefined)} />
       )}
       {paletteOpen && settings && (
         <CommandPalette quickStarts={settings.quickStarts} onRun={runQuickStart} onManage={() => setSettingsOpen(true)} onClose={() => setPaletteOpen(false)} />

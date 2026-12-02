@@ -205,11 +205,11 @@ Claude Code runs with its fullscreen renderer (`CLAUDE_CODE_NO_FLICKER=1`, whate
 
 Review an agent's work in its own session, decide per comment, and hand the kept comments back to the agent. The review itself is done by subagents of the `review-mr` skill: they start with no context from the session, so the agent does not review its own work. A "verify and write" subagent filters their findings, not the agent.
 
-**Start:** Review… (details panel, row menu) opens the Review dialog:
+**Start:** Review… (details panel, row menu) opens the Review dialog. When the session's folder has a review already (`review.json`), the dialog shows it (round, comments decided, age, and whether the branch has new commits since) and its main action is Continue review: the Desk opens it, nothing is typed. "Start over with a new review" switches the dialog to a new review; Start new review then deletes `review.json`, `review-state.json`, `COMMENTS.md` and `REPLIES.md` first. Without an earlier review the dialog starts a new one:
 
 - Review against: a branch, commit, MR number or MR link. Prefilled with the target branch of the current branch's MR (`glab mr view`), else the remote's default branch (`origin/HEAD`)
 - A warning when files are not committed: the review sees commits only
-- Model and effort: one choice for all review subagents. "As the session" leaves them unset. The last choice is remembered
+- Model and effort (also when continuing, for the next rounds): one choice for all review subagents. "As the session" leaves them unset. The last choice is remembered
 
 Start review sets `review` on the session and types `/review-mr <base> --no-server [--model <m>] [--effort <e>]` into its Claude Code (resumed first if needed). Close review (on the Desk) clears `review`; the files stay.
 

@@ -6,6 +6,8 @@ test('setup keeps a safe base and known model and effort', () => {
   expect(cleanSetup({ base: 'https://gitlab.com/g/p/-/merge_requests/12', model: 'gpt', effort: 'huge' })).toEqual({ base: 'https://gitlab.com/g/p/-/merge_requests/12' })
   expect(cleanSetup({ base: 'main; rm -rf /' })).toBeUndefined()
   expect(cleanSetup({ base: '' })).toBeUndefined()
+  expect(cleanSetup({ base: 'main', started: 5 })).toEqual({ base: 'main', started: 5 })
+  expect(cleanSetup({ base: 'main', started: -1 })).toEqual({ base: 'main' })
 })
 
 test('commands for start, round and full review', () => {

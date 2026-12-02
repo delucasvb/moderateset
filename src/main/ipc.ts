@@ -11,7 +11,7 @@ import { closePty, followSession, isRunning, openPty, openSealedPty, resizePty, 
 import { setupSnitcher } from './snitcher'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
-import { cleanDecision, ownComment, readReview, REVIEW_FILE, reviewDefaults, saveState } from './review'
+import { cleanDecision, clearReview, ownComment, readReview, REVIEW_FILE, reviewDefaults, saveState } from './review'
 import { cleanSetup } from '../shared/review'
 import { STATUSES, type HistoryInfo, type ReviewState, type ReviewView, type Session, type SessionAction, type Settings } from '../shared/types'
 
@@ -284,11 +284,20 @@ export async function setupIpc(
     const h = startable(sessionId)
     return h ? reviewDefaults(h.cwd) : undefined
   })
-  ipcMain.handle('review:start', (_e, sessionId: unknown, setup: unknown) => {
+  ipcMain.handle('review:start', async (_e, sessionId: unknown, setup: unknown, fresh: unknown) => {
     const h = startable(sessionId)
     const s = cleanSetup(setup)
     if (!h || !s) return false
-    meta[h.id] = { ...meta[h.id], review: s }
+    if (fresh === true) {
+      try {
+        await clearReview(h.cwd)
+      } catch (e) {
+        console.error('clearing the earlier review failed', e)
+        return false
+      }
+    }
+    const started = fresh === true ? Date.now() : meta[h.id]?.review?.started
+    meta[h.id] = { ...meta[h.id], review: { ...s, ...(started && { started }) } }
     scheduleSave()
     push()
     return true
@@ -306,14 +315,18 @@ export async function setupIpc(
     if (reviewWatchers.has(dir)) return
     let t: ReturnType<typeof setTimeout> | undefined
     try {
-      reviewWatchers.set(
-        dir,
-        watch(dir, (_ev, name) => {
-          if (name !== REVIEW_FILE) return
-          clearTimeout(t)
-          t = setTimeout(() => send('review:changed', reviewId), 300) // the skill may write it in more than one go
-        }),
-      )
+      const w = watch(dir, (_ev, name) => {
+        if (name !== REVIEW_FILE) return
+        clearTimeout(t)
+        t = setTimeout(() => send('review:changed', reviewId), 300) // the skill may write it in more than one go
+      })
+      // Without a listener, a watcher error (folder gone, too many open files) is uncaught and kills the main process.
+      w.on('error', (e) => {
+        console.error('watching', dir, 'failed', e)
+        w.close()
+        reviewWatchers.delete(dir)
+      })
+      reviewWatchers.set(dir, w)
     } catch (e) {
       console.error('watching', dir, 'failed', e)
     }

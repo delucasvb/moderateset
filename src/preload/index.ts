@@ -46,7 +46,7 @@ const api: Api = {
   onSessionAction: (cb) => listen<[SessionAction, string]>('session:action', cb),
   review: {
     defaults: (sessionId) => ipcRenderer.invoke('review:defaults', sessionId),
-    start: (sessionId, setup) => ipcRenderer.invoke('review:start', sessionId, setup),
+    start: (sessionId, setup, fresh) => ipcRenderer.invoke('review:start', sessionId, setup, fresh),
     stop: (sessionId) => ipcRenderer.invoke('review:stop', sessionId),
     get: (reviewId) => ipcRenderer.invoke('review:get', reviewId),
     decide: (reviewId, commentId, decision) => ipcRenderer.invoke('review:decide', reviewId, commentId, decision),

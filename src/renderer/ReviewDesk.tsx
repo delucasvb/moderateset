@@ -86,6 +86,16 @@ export function ReviewDesk({ session, setup, terminal, term, type, lastOutput, o
     })
   }, [session.id, load])
 
+  // A new review (Start over) deleted the files: forget the old one, don't keep it as "the last good one".
+  const [started, setStarted] = useState(setup.started)
+  if (setup.started !== started) {
+    setStarted(setup.started)
+    setView(undefined)
+    setPhase('review')
+    setCurId(undefined)
+    setEditing({})
+    setAdding(undefined)
+  }
   // A round ends when the reviewer writes review.json again.
   if (phase === 'reviewing' && version > since) setPhase('review')
   // Waiting: once Claude is quiet after the hand-back, the next round starts.
