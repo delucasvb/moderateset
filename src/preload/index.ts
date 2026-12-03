@@ -12,6 +12,7 @@ const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`
 
 const api: Api = {
   home: arg('home'),
+  mac: process.platform === 'darwin',
   shellName: arg('shell'),
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   onSessions: (cb) => listen<[Session[]]>('sessions:changed', cb),

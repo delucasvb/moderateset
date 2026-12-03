@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { placeholders } from '../shared/quickstart'
 import type { QuickStart } from '../shared/types'
-import { tildify } from './format'
+import { keyHint, tildify } from './format'
 
 interface Props {
   quickStarts: QuickStart[]
@@ -48,7 +48,7 @@ export function CommandPalette({ quickStarts, onRun, onManage, onClose }: Props)
             {placeholders(item.prompt).length ? '…' : ''}
           </span>
           <span className="palette-folder mono">{tildify(item.folder)}</span>
-          {quickStarts.indexOf(item) < 9 && <span className="combo-tag">⌥⌘{quickStarts.indexOf(item) + 1}</span>}
+          {quickStarts.indexOf(item) < 9 && <span className="combo-tag">{keyHint('⌥⌘', 'Ctrl+Shift+Alt+')}{quickStarts.indexOf(item) + 1}</span>}
         </>
       )}
     </li>

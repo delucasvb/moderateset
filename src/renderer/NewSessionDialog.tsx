@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, tildify } from './format'
+import { api, keyHint, tildify } from './format'
 import { FolderField } from './FolderField'
 import { PromptField } from './PromptField'
 import { cleanCodexOptions } from '../shared/codex'
@@ -139,7 +139,7 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
               placeholder={`Leave empty to type your first prompt in ${providerName(provider)}.`}
               onSubmit={() => void start()}
             />
-            <div className="hint">⌘↩ to start.{provider === 'claude' && ' / at the start suggests commands.'}</div>
+            <div className="hint">{keyHint('⌘↩', 'Ctrl+↩')} to start.{provider === 'claude' && ' / at the start suggests commands.'}</div>
           </div>
           <label className="check">
             <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
@@ -170,7 +170,7 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
           )}
           <div className="actions">
             {savedQuick ? (
-              <span className="hint saved-quick">Saved as quick start (⌥⌘ / ▾ next to New session)</span>
+              <span className="hint saved-quick">Saved as quick start ({keyHint('⌥⌘', 'Ctrl+Shift+Alt')} / ▾ next to New session)</span>
             ) : (
               <button
                 type="button"

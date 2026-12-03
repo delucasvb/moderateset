@@ -5,7 +5,7 @@ import { QuickStartDialog } from './QuickStartDialog'
 import { CommandPalette } from './CommandPalette'
 import { sortSessions } from '../shared/order'
 import { Details } from './Details'
-import { api, cannotCopy, cannotResume, title } from './format'
+import { api, cannotCopy, cannotResume, keyHint, title } from './format'
 import { buildSearch } from './search'
 import { focusTerm, restart, writeNote } from './Terminal'
 import { SessionList, type Filter } from './SessionList'
@@ -510,11 +510,11 @@ export function App() {
   // Cmd+N is handled here too, not only by the menu, so it works wherever focus is (terminal included).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+      if (api.mac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
         return setNewOpen(true)
       }
-      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      if (api.mac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
         if (document.activeElement?.closest('.find-bar')) return
         e.preventDefault()
         return openFind()
@@ -566,7 +566,7 @@ export function App() {
         {groups.map((g, gi) => (
           <div key={`bar${gi}`} className="tabbar" data-group={gi} style={{ gridColumn: col(gi) }}>
             {!listOpen && gi === 0 && (
-              <button type="button" className="icon-btn show-list" onClick={() => setListOpen(true)} aria-label="Show sessions" title="Show sessions (⌘B)">
+              <button type="button" className="icon-btn show-list" onClick={() => setListOpen(true)} aria-label="Show sessions" title={keyHint('Show sessions (⌘B)', 'Show sessions (Ctrl+Shift+B)')}>
                 <PanelIcon left />
               </button>
             )}

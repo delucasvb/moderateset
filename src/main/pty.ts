@@ -7,6 +7,7 @@ import { basename } from 'node:path'
 import { sessionCommand, shellQuote } from '../shared/resume'
 import type { CodexOptions } from '../shared/types'
 import type { Sealed, Terminal } from './snitcher'
+import { loginShell, USER_SHELL } from './platform'
 
 const ptys = new Map<string, IPty>()
 /** Session each Claude Code terminal runs. */
@@ -67,16 +68,15 @@ export function openPty(
     if (code !== 'EPERM' && code !== 'EACCES') throw error
     throw new Error(`Cannot read ${JSON.stringify(cwd)}. Check the folder's permissions. For protected folders, allow access in macOS System Settings → Privacy & Security → Files & Folders.`, { cause: error })
   }
-  // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder.
-  const shell = process.env.SHELL || '/bin/zsh'
+  // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder or a desktop launcher.
   const isCodex = sessionId.startsWith('codex:')
   const sealedWith = kind === 'shell' ? undefined : snitcher
   const path = sealedWith ? `export PATH=${shellQuote(sealedWith.bashDir)}:"$PATH"; ` : ''
   // Sealed: snitcher runs the agent in its container (its own codex, not the configured command).
   const launcher = sealedWith && shellQuote(sealedWith.launcher)
   const command = sessionCommand(sessionId, kind === 'new', prompt, launcher ?? codexCommand, true, codex, launcher ?? 'claude')
-  const args = kind === 'shell' ? ['-l'] : ['-l', '-i', '-c', `${path}exec ${command}`]
-  const childEnv = env()
+  const login = kind === 'shell' ? undefined : loginShell(`${path}exec ${command}`, true)
+  const childEnv: Record<string, string> = { ...env(), ...login?.env }
   // shortcut: Codex has no --session-id; use its originator marker until it offers a public launch id.
   if (kind === 'new' && isCodex) childEnv.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = `moderateset-${sessionId.slice(6)}`
   // Claude Code's fullscreen renderer: its prompt stays at the bottom while the conversation scrolls. Overrides the user's `tui` setting for this terminal only.
@@ -84,7 +84,7 @@ export function openPty(
   // asks for every mouse move, and each report clears xterm's selection.
   if (kind !== 'shell' && !isCodex) Object.assign(childEnv, { CLAUDE_CODE_NO_FLICKER: '1', CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' })
   if (sealedWith?.oauthToken) childEnv.CLAUDE_CODE_OAUTH_TOKEN = sealedWith.oauthToken
-  const p = spawn(shell, args, { name: 'xterm-256color', cwd, cols, rows, env: childEnv })
+  const p = spawn(USER_SHELL, login?.args ?? ['-l'], { name: 'xterm-256color', cwd, cols, rows, env: childEnv })
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
   if (sealedWith) sealed.add(termId)
@@ -127,7 +127,8 @@ export async function openSealedPty(
     new Promise<string>((resolve) => {
       if (waiting.get(termId) !== size) return resolve('')
       // ponytail: at least 200 columns, so a long token prints on one line (Ink wraps at the width it is given).
-      const p = spawn(process.env.SHELL || '/bin/zsh', ['-l', '-i', '-c', script], { name: 'xterm-256color', cwd, cols: Math.max(size.cols, 200), rows: size.rows, env: env() })
+      const login = loginShell(script, true)
+      const p = spawn(login.file, login.args, { name: 'xterm-256color', cwd, cols: Math.max(size.cols, 200), rows: size.rows, env: { ...env(), ...login.env } })
       helpers.set(termId, p)
       let out = ''
       let stopping = false
@@ -201,8 +202,11 @@ export function followSession(from: string, to: string) {
 const QUIET_MS = 3000
 /** A shell at its prompt: the foreground process is the shell itself. */
 const SHELLS = /^-?(zsh|bash|sh|fish|dash|ksh|tcsh|csh|nu)$/
-export const isIdleShell = (foreground: string, shellPath = '/bin/zsh') =>
-  SHELLS.test(foreground) || foreground.replace(/^-/, '') === basename(shellPath)
+export const isIdleShell = (foreground: string, shellPath = '/bin/zsh') => {
+  // Linux reports argv[0], often a full path (/usr/bin/zsh); macOS reports the name.
+  const name = basename(foreground).replace(/^-/, '')
+  return SHELLS.test(name) || name === basename(shellPath)
+}
 
 /**
  * Terminals that quitting would interrupt: Claude Code sessions that printed something just now
@@ -211,7 +215,7 @@ export const isIdleShell = (foreground: string, shellPath = '/bin/zsh') =>
 export function busy() {
   const sessions = [...ptys.keys()].filter((id) => !SHELL_TERM.test(id) && Date.now() - (lastOutput.get(id) ?? 0) < QUIET_MS).length
   // ponytail: foreground process name; a shell's own background jobs don't count.
-  const commands = [...ptys].filter(([id, p]) => SHELL_TERM.test(id) && !isIdleShell(p.process, process.env.SHELL)).map(([, p]) => p.process)
+  const commands = [...ptys].filter(([id, p]) => SHELL_TERM.test(id) && !isIdleShell(p.process, USER_SHELL)).map(([, p]) => p.process)
   return { sessions, commands }
 }
 

@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { dialog, ipcMain, safeStorage, type BrowserWindow, type MessageBoxOptions } from 'electron'
 import type { Provider, Settings, SnitcherStatus } from '../shared/types'
+import { IS_MAC, loginShell } from './platform'
 
 const REPO = 'https://github.com/mlippens/snitcher.git'
 /** install.sh always links the launchers here. */
@@ -47,7 +48,8 @@ export function missingHosts(filter: string, hosts = CODEX_HOSTS): string[] {
  */
 export function sh(script: string, env: Record<string, string> = {}, out?: (text: string) => void): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    const p = spawn(process.env.SHELL || '/bin/zsh', ['-l', '-c', script], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const login = loginShell(script)
+    const p = spawn(login.file, login.args, { env: { ...process.env, ...env, ...login.env }, stdio: ['ignore', 'pipe', 'pipe'] })
     let text = ''
     const on = (d: Buffer) => {
       text += d.toString()
@@ -82,8 +84,10 @@ const FIND_BASH = `for b in "$(command -v bash)" /opt/homebrew/bin/bash /usr/loc
   [ -x "$b" ] && "$b" -c '[ "\${BASH_VERSINFO[0]}" -gt 4 ] || { [ "\${BASH_VERSINFO[0]}" -eq 4 ] && [ "\${BASH_VERSINFO[1]}" -ge 4 ]; }' 2>/dev/null && { dirname "$b"; exit 0; }
 done; exit 1`
 
-/** Creates and starts the default podman machine when needed. */
-const MACHINE = `command -v podman >/dev/null || { echo "podman not found. Install it with: brew install podman"; exit 1; }
+/** Podman is installed. */
+const PODMAN = `command -v podman >/dev/null || { echo "podman not found. Install it with ${IS_MAC ? 'brew install podman' : 'your package manager'}"; exit 1; }`
+/** Creates and starts the default podman machine when needed (macOS only; Linux runs podman natively). */
+const MACHINE = `${PODMAN}
 podman machine inspect >/dev/null 2>&1 || { echo "Creating the podman machine…"; podman machine init; } || exit 1
 [ "$(podman machine inspect --format '{{.State}}')" = running ] || { echo "Starting the podman machine…"; podman machine start; } || exit 1`
 
@@ -244,16 +248,17 @@ export function setupSnitcher(deps: {
     if (!existsSync(LAUNCHER)) throw new Error(`Snitcher is not installed${message ? ` (${message})` : ''}. Set it up in Settings › Snitcher.`)
     let oauthToken: string | undefined
     if (provider === 'codex') await codexReady()
-    else {
+    else if (IS_MAC) {
       // The Mac's own login lives in the Keychain, out of the container's reach; copying it would log the Mac out
       // (refresh tokens work only once). A long-lived token logs the container in instead.
+      // Linux keeps the login in a file, which the container uses, so it needs no token.
       const current = tokenExpired(deps.settings().snitcherTokenSavedAt, Date.now()) ? undefined : token()
       oauthToken = current ?? (await newToken(term))
     }
     const bash = await sh(FIND_BASH)
-    if (bash.code) throw new Error('Snitcher needs bash 4.4 or newer (macOS has 3.2). Install it with: brew install bash')
-    say('Checking the podman machine…\n')
-    if ((await sh(MACHINE, {}, say)).code) throw new Error('The podman machine is not ready (see above).')
+    if (bash.code) throw new Error(`Snitcher needs bash 4.4 or newer${IS_MAC ? ' (macOS has 3.2). Install it with: brew install bash' : ' on PATH'}${bash.out ? `: ${bash.out}` : ''}`)
+    say(IS_MAC ? 'Checking the podman machine…\n' : 'Checking podman…\n')
+    if ((await sh(IS_MAC ? MACHINE : PODMAN, {}, say)).code) throw new Error(IS_MAC ? 'The podman machine is not ready (see above).' : 'Podman is not ready (see above).')
     return { launcher: provider === 'codex' ? CODEX_LAUNCHER : LAUNCHER, bashDir: lastLine(bash.out), oauthToken }
   }
   // ponytail: tabs of one agent that start together share one check; only the first tab shows its progress.

@@ -1,6 +1,6 @@
 # Moderateset
 
-Personal macOS app to browse, label and resume Claude Code and Codex sessions in built-in terminal tabs.
+Personal macOS and Linux app to browse, label and resume Claude Code and Codex sessions in built-in terminal tabs.
 Scope: `SPEC.md`. Look and behaviour: `design/`.
 
 ```sh
@@ -30,6 +30,29 @@ An amber dot marks a tab when its agent finishes a turn or asks for input or app
 Data: `~/Library/Application Support/Moderateset/settings.json` and `sessions.json` (metadata location configurable in Settings). Claude history defaults to `~/.claude/projects`; Codex history defaults to `$CODEX_HOME/sessions` or `~/.codex/sessions`, also configurable in Settings. For newer paginated Codex sessions, Moderateset also reads `state_5.sqlite` and `thread_history_1.sqlite` alongside that folder and watches their database/WAL files for changes. Both histories are read-only to Moderateset; the CLIs write their own history normally. Codex metadata uses `codex:<session UUID>` keys to keep it separate from Claude metadata.
 
 Codex launch/resume is based on the [Codex CLI reference](https://developers.openai.com/codex/cli/reference/). History uses Codex's undocumented rollout JSONL format and SQLite schema. New tabs use the CLI's internal originator marker to identify the generated session id; future CLI changes may require updating the history reader. Wrappers must forward Codex arguments/environment and retain history in the configured history folder. Caveman's native launch does this; a wrapper that uses a temporary Codex home may need a different history location.
+
+## Linux
+
+```sh
+npm install        # node-pty has no Linux prebuild: needs python3, make and g++
+just build         # dist/Moderateset.AppImage for this machine's CPU (x64 or arm64)
+just install       # build, then install to ~/.local/bin/moderateset with an icon and a .desktop entry
+```
+
+Without `just`, run `scripts/build.sh` or `scripts/install.sh`. An AppImage needs `libfuse2`. On Ubuntu 24.04 and newer, AppArmor can stop Electron's sandbox in an AppImage ("SUID sandbox helper"): start `~/.local/bin/moderateset` once from a terminal to see.
+
+Shortcuts: where macOS uses ⌘, Linux uses Ctrl+Shift, so plain Ctrl keys (Ctrl+C, Ctrl+W, …) still reach the terminal. Exceptions:
+
+| Action | macOS | Linux |
+|---|---|---|
+| Copy / paste in a terminal | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
+| Copy Resume Command | ⌘⇧C | Ctrl+Shift+Alt+C |
+| Focus left / right side | ⌘⌥← / ⌘⌥→ | Ctrl+Shift+PageUp / Ctrl+Shift+PageDown |
+| Send prompt, find next | ⌘↩, ⌘G | Ctrl+↩, Ctrl+G |
+| Open a link in a terminal | ⌘-click | Ctrl-click |
+| Select text while Claude Code takes the mouse | drag (Option is added) | drag (Shift is added) |
+
+Sealed sessions need `podman`; Linux runs it without a podman machine. Claude Code needs no login token there: snitcher mounts `~/.claude`, so the container uses Claude Code's own login file. Data lives in `~/.config/Moderateset/`.
 
 ## Sealed Codex sessions
 

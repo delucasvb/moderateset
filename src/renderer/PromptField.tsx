@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Provider, SlashCommand } from '../shared/types'
-import { api } from './format'
+import { api, cmdKey } from './format'
 
 interface Props {
   value: string
@@ -10,7 +10,7 @@ interface Props {
   provider?: Provider
   rows?: number
   placeholder?: string
-  /** ⌘↩ */
+  /** ⌘↩ (Ctrl+↩ on Linux) */
   onSubmit?: () => void
 }
 
@@ -56,7 +56,7 @@ export function PromptField({ value, onChange, folder, provider = 'claude', rows
   }
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && e.metaKey) {
+    if (e.key === 'Enter' && cmdKey(e)) {
       e.preventDefault()
       return onSubmit?.()
     }

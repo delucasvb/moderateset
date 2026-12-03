@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Provider, QuickStart, Settings, SnitcherStatus } from '../shared/types'
-import { api, tildify } from './format'
+import { api, keyHint, tildify } from './format'
 import { CloseIcon } from './icons'
 import { PromptField } from './PromptField'
 import { FolderField } from './FolderField'
@@ -135,30 +135,32 @@ function Snitcher({ sealedByDefault, onChange }: { sealedByDefault: boolean; onC
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run(api.snitcher.chooseDir)}>Choose…</button>
         {st?.dir && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run(api.snitcher.checkNow)}>Check now</button>}
       </div>
-      <div className="path-row">
-        <input
-          type="password"
-          value={token}
-          placeholder={st?.hasToken ? 'Login token saved' : 'Paste the token from claude setup-token'}
-          aria-label="Login token for sealed sessions"
-          autoComplete="off"
-          onChange={(e) => setToken(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && token.trim()) {
-              e.preventDefault()
-              saveToken(token)
-            }
-          }}
-        />
-        <button type="button" className="btn-secondary" disabled={busy || !token.trim()} onClick={() => saveToken(token)}>Save token</button>
-        {st?.hasToken && <button type="button" className="btn-secondary" disabled={busy} onClick={() => saveToken('')}>Remove</button>}
-      </div>
+      {api.mac && (
+        <div className="path-row">
+          <input
+            type="password"
+            value={token}
+            placeholder={st?.hasToken ? 'Login token saved' : 'Paste the token from claude setup-token'}
+            aria-label="Login token for sealed sessions"
+            autoComplete="off"
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && token.trim()) {
+                e.preventDefault()
+                saveToken(token)
+              }
+            }}
+          />
+          <button type="button" className="btn-secondary" disabled={busy || !token.trim()} onClick={() => saveToken(token)}>Save token</button>
+          {st?.hasToken && <button type="button" className="btn-secondary" disabled={busy} onClick={() => saveToken('')}>Remove</button>}
+        </div>
+      )}
       <div className="hint">
         {busy ? 'Working…' : [st?.message, st?.checkedAt && `Checked ${new Date(st.checkedAt).toLocaleString()}`].filter(Boolean).join(' · ') || 'The folder of snitcher’s git clone. Once a day Moderateset pulls it and runs install.sh.'}
       </div>
       <div className="hint">
-        The container can’t read your Mac’s login (it’s in the Keychain), so sealed Claude Code sessions log in with a long-lived token from <code>claude setup-token</code>. Without a valid one, a sealed start gets one for you. Sealed Codex sessions use Codex’s own login file (<code>~/.codex/auth.json</code>).
-        {st?.tokenSavedAt && ` Token saved ${new Date(st.tokenSavedAt).toLocaleDateString()}; it lasts a year.`}
+        {api.mac ? <>The container can’t read your Mac’s login (it’s in the Keychain), so sealed Claude Code sessions log in with a long-lived token from <code>claude setup-token</code>. Without a valid one, a sealed start gets one for you. </> : 'Sealed Claude Code sessions use Claude Code’s own login. '}Sealed Codex sessions use Codex’s own login file (<code>~/.codex/auth.json</code>).
+        {api.mac && st?.tokenSavedAt && ` Token saved ${new Date(st.tokenSavedAt).toLocaleDateString()}; it lasts a year.`}
       </div>
     </div>
   )
@@ -183,7 +185,7 @@ function QuickStarts({ list, sealedByDefault, recentFolders, onChange }: { list:
           q={q}
           sealedByDefault={sealedByDefault}
           recentFolders={recentFolders}
-          shortcut={i < 9 ? `⌥⌘${i + 1}` : undefined}
+          shortcut={i < 9 ? `${keyHint("⌥⌘", "Ctrl+Shift+Alt+")}${i + 1}` : undefined}
           onChange={(p) => update(q.id, p)}
           onUp={i > 0 ? () => move(i, -1) : undefined}
           onDown={i < list.length - 1 ? () => move(i, 1) : undefined}

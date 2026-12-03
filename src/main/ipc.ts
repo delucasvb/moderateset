@@ -12,6 +12,7 @@ import { cleanCodexOptions } from '../shared/codex'
 import { shellFolder } from './worktree'
 import { closePty, followSession, isRunning, openPty, openSealedPty, resizePty, sealedRunning, SHELL_TERM, writePty } from './pty'
 import { setupSnitcher } from './snitcher'
+import { key } from './platform'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
 import { resumeCommand } from '../shared/resume'
 import { cleanDecision, clearReview, ownComment, readReview, REVIEW_FILE, reviewDefaults, saveState } from './review'
@@ -215,10 +216,10 @@ export async function setupIpc(
     Menu.buildFromTemplate([
       { label: 'Resume', enabled: canStart && !running, click: act('resume'), ...hint('Enter') },
       { label: 'Open to the Side', enabled: canStart && !running, click: act('side') },
-      { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint('Cmd+Shift+C') },
-      { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint('Cmd+T') },
+      { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint(key('Cmd+Shift+C', 'Ctrl+Shift+Alt+C')) },
+      { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint(key('Cmd+T')) },
       { label: s.review ? 'Review Again…' : 'Review…', enabled: canResume, click: act('review') },
-      { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint('Cmd+P') },
+      { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint(key('Cmd+P')) },
       { type: 'separator' },
       { type: 'header', label: 'Status' },
       ...STATUSES.map((status) => ({
@@ -242,9 +243,9 @@ export async function setupIpc(
     const act = (action: SessionAction) => () => send('session:action', action, id)
     const hint = (accelerator: string) => ({ accelerator, registerAccelerator: false })
     Menu.buildFromTemplate([
-      { label: onRight === true ? 'Move to the Left' : 'Split to the Right', enabled: canMove === true, click: act('moveTab'), ...hint('Cmd+D') },
+      { label: onRight === true ? 'Move to the Left' : 'Split to the Right', enabled: canMove === true, click: act('moveTab'), ...hint(key('Cmd+D')) },
       { type: 'separator' },
-      { label: 'Close Tab', click: act('closeTab'), ...hint('Cmd+W') },
+      { label: 'Close Tab', click: act('closeTab'), ...hint(key('Cmd+W')) },
     ]).popup({ window: w })
   })
 
@@ -253,8 +254,8 @@ export async function setupIpc(
     const w = win()
     if (!w) return
     Menu.buildFromTemplate([
-      { role: 'copy', enabled: hasSelection === true },
-      { role: 'paste' },
+      { role: 'copy', enabled: hasSelection === true, accelerator: key('Cmd+C') },
+      { role: 'paste', accelerator: key('Cmd+V') },
     ]).popup({ window: w })
   })
   ipcMain.handle('clipboard:read', () => clipboard.readText())

@@ -72,6 +72,12 @@
     },
     "electronLanguages": [
       "en"
-    ]
+    ],
+    "linux": {
+      "target": "AppImage",
+      "category": "Development",
+      "executableName": "moderateset",
+      "artifactName": "${productName}.${ext}"
+    }
   }
 }
