@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import type { Session } from '../shared/types'
-import { api, cannotResume, title } from './format'
+import { api, cannotResume, keyHint, title } from './format'
 import { CloseIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 import { FindBar } from './FindBar'
@@ -91,7 +91,7 @@ export function Workspace(p: Props) {
             </div>
           ))}
           {/* Without shells yet, the bar is just this button, labelled. */}
-          <button type="button" className={'shell-add' + (shells.length ? '' : ' labelled')} onClick={p.onNewShell} aria-label="New shell" title="New shell in this folder (⌘T)">
+          <button type="button" className={'shell-add' + (shells.length ? '' : ' labelled')} onClick={p.onNewShell} aria-label="New shell" title={keyHint('New shell in this folder (⌘T)', 'New shell in this folder (Ctrl+Shift+T)')}>
             {shells.length ? '+' : `+ ${api.shellName || 'shell'}`}
           </button>
           <div className="spacer" />

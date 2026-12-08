@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { TranscriptEntry } from '../shared/types'
-import { api } from './format'
+import { api, cmdKey } from './format'
 import { buildPattern, findInTranscript, splitMatches, type FindOptions } from './findText'
 import { CloseIcon } from './icons'
 import { clearFind, findInTerm, onFindResults } from './Terminal'
@@ -68,11 +68,11 @@ export function FindBar({ termId, sessionId, onClose }: Props) {
       e.preventDefault()
       return onClose()
     }
-    if ((e.key === 'g' || e.key === 'G') && e.metaKey) {
+    if ((e.key === 'g' || e.key === 'G') && cmdKey(e)) {
       e.preventDefault()
       return step(e.shiftKey)
     }
-    if (e.key === 'f' && e.metaKey) {
+    if (e.key === 'f' && cmdKey(e)) {
       e.preventDefault()
       return input.current?.select()
     }

@@ -10,3 +10,7 @@ export function remapKey(e: Key, provider: Provider | 'shell'): string | undefin
   // Option+←/→ moves by word in shells, as in Terminal.app. xterm's own ESC[1;3D/C isn't bound in zsh or bash; Claude Code reads it fine.
   if (provider === 'shell' && only('altKey')) return ({ ArrowLeft: '\x1bb', ArrowRight: '\x1bf' } as Record<string, string>)[e.key]
 }
+
+/** Linux: keys the app menu owns (Ctrl+Shift+letter or symbol, Ctrl+Shift+Alt+…, Ctrl+Shift+PageUp/Down, Ctrl+`). xterm must skip them, or it cancels them before the menu sees them. Ctrl+_, Ctrl+@ and Ctrl+^ stay with the terminal. */
+export const isLinuxMenuKey = (e: Key) =>
+  e.ctrlKey && (e.key === '`' || (e.shiftKey && (e.altKey || e.key === 'PageUp' || e.key === 'PageDown' || (e.key.length === 1 && e.key !== '_' && e.key !== '@' && e.key !== '^'))))

@@ -23,8 +23,9 @@ document.addEventListener(
   true,
 )
 
-// No window buttons in full screen: CSS drops the space kept for them.
+// No window buttons in full screen or on Linux (native frame): CSS drops the space kept for them.
 api.onFullscreen((on) => document.body.classList.toggle('fullscreen', on))
+document.body.classList.toggle('linux', !api.mac)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

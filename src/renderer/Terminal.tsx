@@ -3,8 +3,8 @@ import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { Terminal as XTerm, type ILink, type ILinkProvider } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
-import { api } from './format'
-import { remapKey } from './keys'
+import { api, cmdKey, keyHint } from './format'
+import { isLinuxMenuKey, remapKey } from './keys'
 import type { Provider } from '../shared/types'
 import { decodeOsc52, findUrls, isAttentionNotification } from './termText'
 
@@ -76,9 +76,9 @@ interface Props {
 }
 
 /** One terminal. Stays mounted while hidden so scrollback survives switching. Focuses itself when it starts. */
-/** ⌘-click opens a link in the default browser (main only lets http(s) through), as in Terminal and iTerm. */
+/** ⌘-click (Ctrl-click on Linux) opens a link in the default browser (main only lets http(s) through), as in Terminal and iTerm. */
 function openLink(e: MouseEvent, uri: string) {
-  if (e.metaKey && /^https?:\/\//.test(uri)) window.open(uri)
+  if (cmdKey(e) && /^https?:\/\//.test(uri)) window.open(uri)
 }
 
 /** Plain URLs in the output, also when wrapped over several rows. */
@@ -96,7 +96,7 @@ function urlLinks(term: XTerm, el: HTMLElement): ILinkProvider {
           range: { start: u.start, end: u.end },
           text: u.url,
           activate: openLink,
-          hover: () => (el.title = '⌘-click to open'),
+          hover: () => (el.title = keyHint('⌘-click to open', 'Ctrl-click to open')),
           leave: () => (el.title = ''),
         }))
         .filter((l) => l.range.start.y <= y && l.range.end.y >= y)
@@ -141,7 +141,8 @@ export function TerminalView({ id, active, font, fontSize, provider, onWaiting }
     }
     // Claude Code (fullscreen) takes the mouse; it runs with clicks off (see pty.ts) and uses only the wheel.
     // So a drag selects here, as Option-drag does, and Cmd+C copies it; the wheel still scrolls Claude Code's conversation.
-    if (provider === 'claude') el.addEventListener('mousedown', (e) => e.button === 0 && Object.defineProperty(e, 'altKey', { value: true }), true)
+    // xterm forces a selection with Option on macOS, with Shift elsewhere; only while a program takes the mouse, else Shift extends the selection.
+    if (provider === 'claude') el.addEventListener('mousedown', (e) => e.button === 0 && term.modes.mouseTrackingMode !== 'none' && Object.defineProperty(e, api.mac ? 'altKey' : 'shiftKey', { value: true }), true)
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       term.focus() // Copy and Paste act on the focused terminal
@@ -153,6 +154,7 @@ export function TerminalView({ id, active, font, fontSize, provider, onWaiting }
     const search = new SearchAddon()
     term.loadAddon(search)
     term.attachCustomKeyEventHandler((e) => {
+      if (!api.mac && isLinuxMenuKey(e)) return false
       const seq = remapKey(e, provider)
       if (seq === undefined) return true
       if (e.type === 'keydown') api.pty.write(id, seq)

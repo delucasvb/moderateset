@@ -39,7 +39,7 @@ input, textarea, select { font: inherit; }
 /* Left: session list */
 .sidebar { width: 320px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg-sidebar); position: relative; }
 .sidebar-top { height: 44px; flex-shrink: 0; display: flex; align-items: center; padding: 0 12px 0 84px; border-bottom: 1px solid var(--border); }
-.fullscreen .sidebar-top { padding-left: 12px; }
+:is(.fullscreen, .linux) .sidebar-top { padding-left: 12px; }
 .sidebar-top .search { flex-grow: 1; min-width: 0; }
 .sidebar-head { padding: 12px 20px; display: flex; flex-direction: column; gap: 12px; }
 .search { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: var(--bg-input); border: 1px solid var(--border-input); border-radius: 8px; }
@@ -109,7 +109,7 @@ input, textarea, select { font: inherit; }
 .tabs .tab { flex-shrink: 0; }
 /* With the sessions panel hidden, the left tab bar starts after the window buttons. */
 .list-hidden .tabbar[data-group="0"] { padding-left: 80px; }
-.fullscreen .list-hidden .tabbar[data-group="0"] { padding-left: 8px; }
+:is(.fullscreen, .linux) .list-hidden .tabbar[data-group="0"] { padding-left: 8px; }
 .show-list { align-self: center; flex-shrink: 0; margin-right: 4px; }
 .tab { display: flex; align-items: center; height: 33px; padding: 0 4px 0 12px; border-radius: 8px 8px 0 0; background: var(--bg-tab-inactive); color: var(--text-muted); max-width: 240px; }
 .tab:not(.active):hover, .shell-tab:not(.active):hover { color: var(--text-strong-muted); }

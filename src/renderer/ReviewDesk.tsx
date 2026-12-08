@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReviewAxis, ReviewComment, ReviewDecision, ReviewSetup, ReviewView, Session, Severity } from '../shared/types'
 import { reviewCommand } from '../shared/review'
 import { providerName } from '../shared/types'
-import { api } from './format'
+import { api, cmdKey } from './format'
 import { focusTerm } from './Terminal'
 
 type State = 'pending' | 'confirmed' | 'edited' | 'dismissed' | 'fixed'
@@ -209,7 +209,7 @@ export function ReviewDesk({ session, setup, term, type, lastOutput, onClose }: 
           placeholder={adding.file ? 'Your comment on this line…' : 'Your general comment…'}
           onChange={(e) => setAdding({ ...adding, text: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && e.metaKey) addMine()
+            if (e.key === 'Enter' && cmdKey(e)) addMine()
             if (e.key === 'Escape') setAdding(undefined)
           }}
           autoFocus

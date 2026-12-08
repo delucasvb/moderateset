@@ -48,3 +48,8 @@ export function day(iso?: string): string {
   const d = new Date(iso)
   return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()}`
 }
+
+/** Shortcut text for this platform. */
+export const keyHint = (mac: string, linux: string) => (api.mac ? mac : linux)
+/** ⌘ on macOS, Ctrl on Linux: for keys in text fields and clicks, where Ctrl doesn't clash with a terminal. */
+export const cmdKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (api.mac ? e.metaKey : e.ctrlKey)

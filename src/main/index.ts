@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { defaultSettings, setupIpc } from './ipc'
 import { basename } from 'node:path'
 import { busy, closeAll } from './pty'
+import { IS_MAC, key, USER_SHELL } from './platform'
 
 import type { Command, QuickStart } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
@@ -32,7 +33,7 @@ function quickStartItems(bind: boolean): MenuItemConstructorOptions[] {
     sublabel: q.prompt.split('\n')[0].slice(0, 60) || tilde(q.folder),
     toolTip: `${q.prompt ? q.prompt.slice(0, 200) + '\n' : ''}in ${tilde(q.folder)}`,
     click: () => win?.webContents.send('quickstart:run', i),
-    ...(i < 9 ? { accelerator: `Alt+Cmd+${i + 1}`, registerAccelerator: bind } : {}),
+    ...(i < 9 ? { accelerator: key(`Alt+Cmd+${i + 1}`), registerAccelerator: bind } : {}),
   }))
   if (!items.length) items.push({ label: 'No quick starts yet', enabled: false })
   return [...items, { type: 'separator' }, { label: 'Manage Quick Starts…', click: send('settings') }]
@@ -48,58 +49,64 @@ ipcMain.handle('menu:quickStarts', (_e, x: unknown, y: unknown) => {
 // Enter (Play) is handled in the renderer: as a menu key it would break typing.
 function buildMenu() {
   const template: MenuItemConstructorOptions[] = [
-    {
-      role: 'appMenu',
-      submenu: [
-        { role: 'about' },
-        { type: 'separator' },
-        { label: 'Settings…', accelerator: 'Cmd+,', click: send('settings') },
-        { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
-        { type: 'separator' },
-        { role: 'quit' },
-      ],
-    },
-    { role: 'editMenu' },
+    IS_MAC
+      ? {
+          role: 'appMenu',
+          submenu: [
+            { role: 'about' },
+            { type: 'separator' },
+            { label: 'Settings…', accelerator: 'Cmd+,', click: send('settings') },
+            { type: 'separator' },
+            { role: 'hide' },
+            { role: 'hideOthers' },
+            { role: 'unhide' },
+            { type: 'separator' },
+            { role: 'quit' },
+          ],
+        }
+      : { label: 'File', submenu: [{ label: 'Settings…', accelerator: key('Cmd+,'), click: send('settings') }, { type: 'separator' }, { role: 'quit' }] },
+    // Linux: plain Ctrl+C/V must reach the terminal; text fields handle them on their own.
+    IS_MAC
+      ? { role: 'editMenu' }
+      : { label: 'Edit', submenu: [{ role: 'copy', accelerator: 'Ctrl+Shift+C' }, { role: 'paste', accelerator: 'Ctrl+Shift+V' }] },
     {
       label: 'Session',
       submenu: [
-        { label: 'New Session…', accelerator: 'Cmd+N', click: send('newSession') },
+        { label: 'New Session…', accelerator: key('Cmd+N'), click: send('newSession') },
         { label: 'Quick Starts', submenu: quickStartItems(true) },
         { type: 'separator' },
-        { label: 'Copy Resume Command', accelerator: 'Cmd+Shift+C', click: send('copy') },
+        { label: 'Copy Resume Command', accelerator: key('Cmd+Shift+C', 'Ctrl+Shift+Alt+C'), click: send('copy') },
         { label: 'Pin / Unpin', click: send('pin') },
         { type: 'separator' },
-        { label: 'Close Tab or Shell', accelerator: 'Cmd+W', click: send('closeTab') },
-        { label: 'Move Tab to Other Side', accelerator: 'Cmd+D', click: send('moveToOtherSide') },
-        { label: 'Focus Left Side', accelerator: 'Cmd+Alt+Left', click: send('focusLeft') },
-        { label: 'Focus Right Side', accelerator: 'Cmd+Alt+Right', click: send('focusRight') },
-        { label: 'Next Tab', accelerator: 'Cmd+Shift+]', click: send('nextTab') },
-        { label: 'Previous Tab', accelerator: 'Cmd+Shift+[', click: send('prevTab') },
+        { label: 'Close Tab or Shell', accelerator: key('Cmd+W'), click: send('closeTab') },
+        { label: 'Move Tab to Other Side', accelerator: key('Cmd+D'), click: send('moveToOtherSide') },
+        { label: 'Focus Left Side', accelerator: key('Cmd+Alt+Left', 'Ctrl+Shift+PageUp'), click: send('focusLeft') },
+        { label: 'Focus Right Side', accelerator: key('Cmd+Alt+Right', 'Ctrl+Shift+PageDown'), click: send('focusRight') },
+        { label: 'Next Tab', accelerator: key('Cmd+Shift+]'), click: send('nextTab') },
+        { label: 'Previous Tab', accelerator: key('Cmd+Shift+['), click: send('prevTab') },
         { type: 'separator' },
-        { label: 'New Shell', accelerator: 'Cmd+T', click: send('newShell') },
+        { label: 'New Shell', accelerator: key('Cmd+T'), click: send('newShell') },
         { label: 'Toggle Shell Panel', accelerator: 'Ctrl+`', click: send('toggleShells') },
-        { label: 'Next Shell', accelerator: 'Cmd+Alt+]', click: send('nextShell') },
-        { label: 'Previous Shell', accelerator: 'Cmd+Alt+[', click: send('prevShell') },
+        { label: 'Next Shell', accelerator: key('Cmd+Alt+]'), click: send('nextShell') },
+        { label: 'Previous Shell', accelerator: key('Cmd+Alt+['), click: send('prevShell') },
       ],
     },
     {
       label: 'View',
       submenu: [
-        { label: 'Search', accelerator: 'Cmd+F', click: send('search') },
-        { label: 'Command Palette…', accelerator: 'Cmd+P', click: send('palette') },
+        { label: 'Search', accelerator: key('Cmd+F'), click: send('search') },
+        { label: 'Command Palette…', accelerator: key('Cmd+P'), click: send('palette') },
         // Same, as in VS Code; hidden, a menu item has one shortcut.
-        { label: 'Command Palette…', accelerator: 'Cmd+Shift+P', click: send('palette'), visible: false, acceleratorWorksWhenHidden: true },
-        { label: 'Toggle Sessions', accelerator: 'Cmd+B', click: send('toggleSessions') },
-        { label: 'Toggle Details', accelerator: 'Cmd+I', click: send('toggleDetails') },
+        ...(IS_MAC ? ([{ label: 'Command Palette…', accelerator: 'Cmd+Shift+P', click: send('palette'), visible: false, acceleratorWorksWhenHidden: true }] as MenuItemConstructorOptions[]) : []),
+        { label: 'Toggle Sessions', accelerator: key('Cmd+B'), click: send('toggleSessions') },
+        { label: 'Toggle Details', accelerator: key('Cmd+I'), click: send('toggleDetails') },
         { type: 'separator' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])),
         { role: 'togglefullscreen' },
       ],
     },
-    { role: 'windowMenu' },
+    // Linux: its Close (Ctrl+W) and Minimize (Ctrl+M) would fire in text fields; the window frame has these buttons.
+    ...(IS_MAC ? ([{ role: 'windowMenu' }] as MenuItemConstructorOptions[]) : []),
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
@@ -112,16 +119,15 @@ function createWindow(): void {
     minHeight: 500,
     title: PROTO ? 'Moderateset (prototype)' : 'Moderateset',
     backgroundColor: '#141413',
-    // Our own top row is the title bar: tabs sit next to the window buttons, centred in its 44 px.
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 15 },
+    // macOS: our own top row is the title bar, tabs sit next to the window buttons, centred in its 44 px. Linux keeps its frame.
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 15 } } : { autoHideMenuBar: true }),
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--home=${homedir()}`, `--shell=${basename(process.env.SHELL || 'zsh')}`],
+      additionalArguments: [`--home=${homedir()}`, `--shell=${basename(USER_SHELL)}`],
     },
   })
   win.once('ready-to-show', () => win?.show())

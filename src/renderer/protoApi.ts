@@ -155,6 +155,7 @@ function submitted(id: string, line: string) {
 export function protoApi(real: Api): Api {
   return {
     home: HOME,
+    mac: real.mac,
     shellName: 'zsh',
     listSessions: async () => sessions.map((s) => ({ ...s })),
     onSessions: (cb) => {

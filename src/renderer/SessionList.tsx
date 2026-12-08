@@ -3,7 +3,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { useRef, useState, type RefObject } from 'react'
 import type { Session, Status } from '../shared/types'
 import { providerName, STATUSES } from '../shared/types'
-import { ago, api, cannotResume, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
+import { ago, api, cannotResume, keyHint, folderName, statusColor, tildify, title, tooltipIfTruncated } from './format'
 import { CloseIcon, HandleIcon, LockIcon, PanelIcon, PinIcon, PlayIcon, SearchIcon } from './icons'
 import { loadSize, saveSize, startResize } from './resize'
 
@@ -97,7 +97,7 @@ export function SessionList({ searchRef, ...p }: Props) {
             </button>
           )}
         </label>
-        <button type="button" className="icon-btn" onClick={p.onHide} aria-label="Hide sessions" title="Hide sessions (⌘B)">
+        <button type="button" className="icon-btn" onClick={p.onHide} aria-label="Hide sessions" title={keyHint('Hide sessions (⌘B)', 'Hide sessions (Ctrl+Shift+B)')}>
           <PanelIcon left />
         </button>
       </div>
@@ -110,14 +110,14 @@ export function SessionList({ searchRef, ...p }: Props) {
           ))}
         </div>
         <div className="new-split">
-          <button type="button" className="new-session" onClick={p.onNewSession} title="Start a new session (⌘N)">
+          <button type="button" className="new-session" onClick={p.onNewSession} title={keyHint('Start a new session (⌘N)', 'Start a new session (Ctrl+Shift+N)')}>
             <span aria-hidden="true">+</span> New session
           </button>
           <button
             type="button"
             className="new-session new-more"
             aria-label="Quick starts"
-            title="Quick starts (⌥⌘1–9)"
+            title={keyHint('Quick starts (⌥⌘1–9)', 'Quick starts (Ctrl+Shift+Alt+1–9)')}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
               api.showQuickStartMenu(r.left, r.bottom + 4)

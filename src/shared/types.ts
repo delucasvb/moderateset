@@ -277,6 +277,8 @@ export type Command =
 /** Exposed by the preload script as `window.api`. */
 export interface Api {
   home: string
+  /** macOS; elsewhere (Linux) ⌘ shortcuts become Ctrl+Shift, or Ctrl in text fields and on links. */
+  mac: boolean
   /** Name of the user's shell, e.g. "zsh". */
   shellName: string
   listSessions(): Promise<Session[]>
