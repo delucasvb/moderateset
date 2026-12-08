@@ -6,7 +6,7 @@ Personal macOS app to browse, label and resume Claude Code sessions in built-in 
 ## Stack
 
 Electron + TypeScript (strict) + React + Vite, xterm.js + node-pty, dnd-kit, MiniSearch. macOS only.
-Also approved: electron-vite, electron-builder, ESLint (typescript-eslint, react-hooks), Vitest, @fontsource IBM Plex, @xterm/addon-fit, @xterm/addon-search.
+Also approved: electron-vite, electron-builder, ESLint (typescript-eslint, react-hooks), Vitest, @fontsource IBM Plex, @xterm/addon-fit, @xterm/addon-search, just (optional task runner: the Justfile wraps the npm scripts and `scripts/`).
 Ask before adding any dependency not in this list.
 
 ## Hard rules
