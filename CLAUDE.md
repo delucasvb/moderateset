@@ -1,11 +1,11 @@
 # Moderateset
 
-Personal macOS app to browse, label and resume Claude Code sessions in built-in terminal tabs.
+Personal macOS and Linux app to browse, label and resume Claude Code sessions in built-in terminal tabs.
 `SPEC.md` is the source of truth for scope; `design/` for look and behaviour.
 
 ## Stack
 
-Electron + TypeScript (strict) + React + Vite, xterm.js + node-pty, dnd-kit, MiniSearch. macOS only.
+Electron + TypeScript (strict) + React + Vite, xterm.js + node-pty, dnd-kit, MiniSearch. macOS and Linux; platform differences go through `src/main/platform.ts`.
 Also approved: electron-vite, electron-builder, ESLint (typescript-eslint, react-hooks), Vitest, @fontsource IBM Plex, @xterm/addon-fit, @xterm/addon-search, just (optional task runner: the Justfile wraps the npm scripts and `scripts/`).
 Ask before adding any dependency not in this list.
 
