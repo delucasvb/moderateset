@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
 import { readTranscript, scanHistory, watchHistory, type HistoryCache } from './history'
 import { readCodexTranscript, scanCodexHistory, watchCodexHistory } from './history/codex'
+import { readVibeTranscript, scanVibeHistory, vibeHome } from './history/vibe'
 import { listSlashCommands } from './commands'
 import { listCodexModels } from './codexModels'
 import { cleanCodexOptions } from '../shared/codex'
@@ -17,7 +18,7 @@ import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSet
 import { resumeCommand } from '../shared/resume'
 import { cleanDecision, clearReview, ownComment, readReview, REVIEW_FILE, reviewDefaults, saveState } from './review'
 import { cleanSetup } from '../shared/review'
-import { STATUSES, type CodexOptions, type HistoryInfo, type Provider, type ReviewState, type ReviewView, type Session, type SessionAction, type Settings } from '../shared/types'
+import { isProvider, sessionId, sessionProvider, STATUSES, type CodexOptions, type HistoryInfo, type Provider, type ReviewState, type ReviewView, type Session, type SessionAction, type Settings } from '../shared/types'
 
 const SAVE_DELAY_MS = 300
 
@@ -40,6 +41,7 @@ export async function setupIpc(
 ) {
   const send = (channel: string, ...args: unknown[]) => win()?.webContents.send(channel, ...args)
   const claudeDir = join(homedir(), '.claude') // read-only, always
+  const vibeDir = join(vibeHome(homedir()), 'logs', 'session')
   let settings = await loadSettings(settingsFile, defaults, claudeDir)
   onSettings(settings)
   let history: HistoryInfo[] = []
@@ -50,6 +52,7 @@ export async function setupIpc(
 
   // Sessions started here that don't have history yet. Runtime only.
   const fresh = new Map<string, NewSession>()
+  const vibeStarts = new Map<string, string>()
   const list = (): Session[] => {
     for (const h of history) fresh.delete(h.id) // history arrived
     return merge(history, meta, existsSync, [...fresh.values()]).map((s) => {
@@ -90,8 +93,10 @@ export async function setupIpc(
   let scanning = Promise.resolve()
   function scan() {
     scanning = scanning.catch(() => {}).then(async () => {
-      const [claude, codex] = await Promise.all([scanHistory(settings.historyDir, cache), scanCodexHistory(settings.codexHistoryDir, codexCache)])
-      history = [...claude, ...codex]
+      const [claude, codex, vibe] = await Promise.all([
+        scanHistory(settings.historyDir, cache), scanCodexHistory(settings.codexHistoryDir, codexCache), scanVibeHistory(vibeDir, vibeStarts),
+      ])
+      history = [...claude, ...codex, ...vibe]
       followContinuations()
     })
     return scanning
@@ -104,7 +109,7 @@ export async function setupIpc(
     await scan()
     // ponytail: whole-list push on every change; fine for hundreds of sessions.
     const changed = () => void scan().then(push).catch((e) => console.error('scanning history failed', e))
-    const stops = [watchHistory(settings.historyDir, changed), watchCodexHistory(settings.codexHistoryDir, changed)]
+    const stops = [watchHistory(settings.historyDir, changed), watchCodexHistory(settings.codexHistoryDir, changed), watchHistory(vibeDir, changed)]
     stopWatching = () => stops.forEach((stop) => stop())
   }
 
@@ -184,13 +189,14 @@ export async function setupIpc(
   ipcMain.handle('history:transcript', (_e, id: unknown) => {
     if (typeof id !== 'string') return []
     const current = latest(id)
+    if (sessionProvider(current) === 'vibe') return history.some((h) => h.id === current) ? readVibeTranscript(current) : []
     return current.startsWith('codex:') ? readCodexTranscript(settings.codexHistoryDir, current) : readTranscript(settings.historyDir, current)
   })
   ipcMain.handle('meta:update', (_e, id: unknown, patch: unknown) => {
     if (typeof id !== 'string') return
     const clean = cleanPatch(patch)
     // A sealed Codex session's conversation is only in the sealed databases (and the reverse): fixed at the start.
-    if (id.startsWith('codex:')) delete clean.sealed
+    if (sessionProvider(id) !== 'claude') delete clean.sealed
     meta[id] = { ...meta[id], ...clean }
     scheduleSave()
   })
@@ -218,7 +224,7 @@ export async function setupIpc(
       { label: 'Open to the Side', enabled: canStart && !running, click: act('side') },
       { label: 'Copy Resume Command', enabled: canResume && !running, click: act('copy'), ...hint(key('Cmd+Shift+C', 'Ctrl+Shift+Alt+C')) },
       { label: 'Open Shell', enabled: canStart, click: act('shell'), ...hint(key('Cmd+T')) },
-      { label: s.review ? 'Review Again…' : 'Review…', enabled: canResume, click: act('review') },
+      ...(s.provider === 'vibe' ? [] : [{ label: s.review ? 'Review Again…' : 'Review…', enabled: canResume, click: act('review') }]),
       { label: s.pinned ? 'Unpin' : 'Pin', click: act('pin'), ...hint(key('Cmd+P')) },
       { type: 'separator' },
       { type: 'header', label: 'Status' },
@@ -282,11 +288,12 @@ export async function setupIpc(
 
   /** A new session in an existing folder, started by its terminal (with the opening prompt, if any). */
   function createSession(cwd: string, prompt: string, provider: Provider, codex: CodexOptions | undefined, sealed: boolean): string {
-    const n: NewSession = { id: `${provider === 'codex' ? 'codex:' : ''}${randomUUID()}`, provider, cwd: resolve(cwd), createdAt: new Date().toISOString() }
+    const n: NewSession = { id: sessionId(provider, randomUUID()), provider, cwd: resolve(cwd), createdAt: new Date().toISOString() }
     if (prompt) {
       n.firstPrompt = prompt.replace(/\s+/g, ' ').slice(0, 500) // same shape as the history reader's
     }
     pendingStarts.set(n.id, { prompt: prompt || undefined, codex })
+    if (provider === 'vibe') vibeStarts.set(n.id, n.cwd)
     fresh.set(n.id, n)
     meta[n.id] = { ...meta[n.id], status: 'In Progress', ...(sealed && { sealed: true }) } // new work; existing sessions default to Parked
     scheduleSave()
@@ -295,7 +302,7 @@ export async function setupIpc(
   }
   ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown, codexIn: unknown, sealed: unknown) => {
     const provider = providerIn ?? settings.defaultProvider
-    if (provider !== 'claude' && provider !== 'codex') return undefined
+    if (!isProvider(provider) || (provider === 'vibe' && sealed === true)) return undefined
     const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
     if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
     const codex = provider === 'codex' ? cleanCodexOptions(codexIn) : undefined
@@ -310,12 +317,12 @@ export async function setupIpc(
   }
   ipcMain.handle('review:defaults', (_e, sessionId: unknown) => {
     const h = startable(sessionId)
-    return h ? reviewDefaults(h.cwd) : undefined
+    return h && sessionProvider(h.id) !== 'vibe' ? reviewDefaults(h.cwd) : undefined
   })
   ipcMain.handle('review:start', async (_e, sessionId: unknown, setup: unknown, fresh: unknown) => {
     const h = startable(sessionId)
     const s = cleanSetup(setup)
-    if (!h || !s) return false
+    if (!h || sessionProvider(h.id) === 'vibe' || !s) return false
     if (fresh === true) {
       try {
         await clearReview(h.cwd)
@@ -440,9 +447,9 @@ export async function setupIpc(
     const size = [Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24] as const
     const on = { data: (sid: string, data: string) => send('pty:data', sid, data), exit: (sid: string, code: number) => send('pty:exit', sid, code) }
     // Shells always run on the Mac; only the agent is sealed.
-    if (kind !== 'shell' && meta[h.id]?.sealed) {
+    const provider = sessionProvider(h.id)
+    if (kind !== 'shell' && provider !== 'vibe' && meta[h.id]?.sealed) {
       pendingStarts.delete(h.id)
-      const provider = h.id.startsWith('codex:') ? 'codex' : 'claude'
       void openSealedPty(termId, h.id, kind, cwd, ...size, on, options?.prompt, options?.codex, (t) => snitcher.ready(t, provider))
       return true
     }
@@ -474,6 +481,7 @@ export async function setupIpc(
     gone.forEach((id) => {
       delete meta[id]
       pendingStarts.delete(id)
+      vibeStarts.delete(id)
     })
     if (!gone.length) return
     scheduleSave()

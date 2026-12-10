@@ -5,7 +5,8 @@ import { opendirSync } from 'node:fs'
 import { spawn, type IPty } from 'node-pty'
 import { basename } from 'node:path'
 import { sessionCommand, shellQuote } from '../shared/resume'
-import type { CodexOptions } from '../shared/types'
+import { sessionProvider, type CodexOptions } from '../shared/types'
+import { vibeTerminalKey } from './history/vibe'
 import type { Sealed, Terminal } from './snitcher'
 import { loginShell, USER_SHELL } from './platform'
 
@@ -26,7 +27,7 @@ export const SHELL_TERM = /^(.+):shell:\d+$/
 
 // Set by a parent Claude Code session (e.g. when this app is started from one); would confuse the child.
 // CLAUDE_CODE_CHILD_SESSION in particular turns off transcript saving, so the session wouldn't reach history.
-const DROP_ENV = /^(ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_CHILD_SESSION$|CODEX_THREAD_ID$|CODEX_INTERNAL_ORIGINATOR_OVERRIDE$)/
+const DROP_ENV = /^(ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_CHILD_SESSION$|CODEX_THREAD_ID$|CODEX_INTERNAL_ORIGINATOR_OVERRIDE$|VIBE_TERMINAL_KEY$)/
 
 function env(): Record<string, string> {
   const out: Record<string, string> = {}
@@ -69,7 +70,7 @@ export function openPty(
     throw new Error(`Cannot read ${JSON.stringify(cwd)}. Check the folder's permissions. For protected folders, allow access in macOS System Settings → Privacy & Security → Files & Folders.`, { cause: error })
   }
   // Login (+ interactive) shell so PATH matches the user's terminal, even when launched from Finder or a desktop launcher.
-  const isCodex = sessionId.startsWith('codex:')
+  const provider = sessionProvider(sessionId)
   const sealedWith = kind === 'shell' ? undefined : snitcher
   const path = sealedWith ? `export PATH=${shellQuote(sealedWith.bashDir)}:"$PATH"; ` : ''
   // Sealed: snitcher runs the agent in its container (its own codex, not the configured command).
@@ -78,11 +79,12 @@ export function openPty(
   const login = kind === 'shell' ? undefined : loginShell(`${path}exec ${command}`, true)
   const childEnv: Record<string, string> = { ...env(), ...login?.env }
   // shortcut: Codex has no --session-id; use its originator marker until it offers a public launch id.
-  if (kind === 'new' && isCodex) childEnv.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = `moderateset-${sessionId.slice(6)}`
+  if (kind === 'new' && provider === 'codex') childEnv.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = `moderateset-${sessionId.slice(6)}`
+  if (kind === 'new' && provider === 'vibe') childEnv.VIBE_TERMINAL_KEY = vibeTerminalKey(sessionId)
   // Claude Code's fullscreen renderer: its prompt stays at the bottom while the conversation scrolls. Overrides the user's `tui` setting for this terminal only.
   // Mouse clicks off: Claude Code keeps the wheel, and a drag selects in the terminal (Cmd+C copies). With them on, it also
   // asks for every mouse move, and each report clears xterm's selection.
-  if (kind !== 'shell' && !isCodex) Object.assign(childEnv, { CLAUDE_CODE_NO_FLICKER: '1', CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' })
+  if (kind !== 'shell' && provider === 'claude') Object.assign(childEnv, { CLAUDE_CODE_NO_FLICKER: '1', CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' })
   if (sealedWith?.oauthToken) childEnv.CLAUDE_CODE_OAUTH_TOKEN = sealedWith.oauthToken
   const p = spawn(USER_SHELL, login?.args ?? ['-l'], { name: 'xterm-256color', cwd, cols, rows, env: childEnv })
   ptys.set(termId, p)

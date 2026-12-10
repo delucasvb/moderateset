@@ -4,7 +4,7 @@ import type { Provider } from '../shared/types'
 export function isAttentionNotification(provider: Provider, payload: string): boolean {
   if (provider === 'claude') return payload === 'moderateset:waiting'
   // Codex is launched with only attention events enabled. OSC 9;4 is taskbar progress.
-  return !!payload.trim() && !/^4(?:;|$)/.test(payload)
+  return provider === 'codex' && !!payload.trim() && !/^4(?:;|$)/.test(payload)
 }
 
 const URL_RE = /https?:\/\/[^\s"'<>`]+[^\s"'<>`.,;:!?)\]}]/g

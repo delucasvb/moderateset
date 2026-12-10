@@ -21,7 +21,9 @@ For SSH and other connections to local devices, allow Moderateset under **System
 
 In Settings (⌘,), set **Codex command** to `caveman codex`. The default is `codex`; both commands must already be installed and available in your login shell. This command is used for new Codex sessions, resume, and copied resume commands. Quote paths containing spaces, for example `'/path with spaces/codex'`. Arguments from sessions and prompts are shell-quoted separately. Changing the command applies the next time a terminal starts. Codex must support `--no-daemon` (tested with CLI 0.163.0): Moderateset adds this flag so each terminal owns its server and its launch identity reaches history.
 
-Choose Claude Code or Codex in New session (⌘N), or set **Default agent for new sessions** in Settings. Quick starts also remember their agent; existing presets remain Claude Code. Claude slash-command suggestions are shown only for Claude sessions. Codex's own commands remain available inside its terminal.
+Choose Claude Code, Codex or Vibe in New session (⌘N), or set **Default agent for new sessions** in Settings. Quick starts remember their agent. Claude slash-command suggestions are shown only for Claude sessions. Each CLI's commands are available inside its terminal.
+
+Vibe requires Mistral Vibe 3 with `vibe` and `vibe-app-server` installed. Moderateset lists and resumes unified local sessions from `~/.vibe/logs/session` (or from `$VIBE_HOME` when set for the app). Vibe runs locally and uses its own approval settings.
 
 For new Codex sessions, optionally choose a **Model** and **Effort**. Model suggestions and supported effort levels come from Codex's local model cache; you can also type a model id. An empty model and **Codex default** effort pass no overrides, so Codex uses its own settings. These choices apply at launch and are also kept when saving a quick start.
 

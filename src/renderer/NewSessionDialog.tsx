@@ -3,7 +3,7 @@ import { api, keyHint, tildify } from './format'
 import { FolderField } from './FolderField'
 import { PromptField } from './PromptField'
 import { cleanCodexOptions } from '../shared/codex'
-import { CODEX_EFFORTS, providerName, type CodexEffort, type CodexModel, type CodexOptions, type Provider } from '../shared/types'
+import { CODEX_EFFORTS, PROVIDERS, providerName, type CodexEffort, type CodexModel, type CodexOptions, type Provider } from '../shared/types'
 
 interface Props {
   /** Folder to start with, e.g. the last one used. */
@@ -43,7 +43,7 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
   const [savedQuick, setSavedQuick] = useState(false)
   const saveQuick = () => {
     if (!quickName?.trim() || !folder.trim()) return
-    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, provider, options, sealed)
+    onSaveQuickStart(quickName.trim(), folder.trim().replace(/(.)\/+$/, '$1'), prompt, provider, options, provider !== 'vibe' && sealed)
     setQuickName(undefined)
     setSavedQuick(true)
   }
@@ -60,7 +60,7 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
   const start = async () => {
     if (!folder.trim() || busy) return
     setBusy(true)
-    const ok = await onStart(folder.trim(), prompt, provider, options, sealed)
+    const ok = await onStart(folder.trim(), prompt, provider, options, provider !== 'vibe' && sealed)
     setBusy(false)
     if (ok) ref.current?.close()
     else setError('Folder not found')
@@ -81,8 +81,7 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
           <label className="field">
             <span>Agent</span>
             <select value={provider} onChange={(e) => setProvider(e.target.value as Provider)}>
-              <option value="claude">Claude Code</option>
-              <option value="codex">Codex</option>
+              {PROVIDERS.map((p) => <option key={p} value={p}>{providerName(p)}</option>)}
             </select>
           </label>
           {provider === 'codex' && (
@@ -141,11 +140,15 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
             />
             <div className="hint">{keyHint('⌘↩', 'Ctrl+↩')} to start.{provider === 'claude' && ' / at the start suggests commands.'}</div>
           </div>
-          <label className="check">
-            <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
-            <span>Sealed with snitcher</span>
-          </label>
-          <div className="hint">{providerName(provider)} runs in a podman container that sees only this folder and reaches only allowed hosts.</div>
+          {provider === 'vibe' ? <div className="hint">Vibe runs locally with its own approval settings.</div> : (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
+                <span>Sealed with snitcher</span>
+              </label>
+              <div className="hint">{providerName(provider)} runs in a podman container that sees only this folder and reaches only allowed hosts.</div>
+            </>
+          )}
           {quickName !== undefined && (
             <div className="field save-quick">
               <span>Quick start name</span>

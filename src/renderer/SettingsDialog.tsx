@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Provider, QuickStart, Settings, SnitcherStatus } from '../shared/types'
+import { PROVIDERS, providerName, type Provider, type QuickStart, type Settings, type SnitcherStatus } from '../shared/types'
 import { api, keyHint, tildify } from './format'
 import { CloseIcon } from './icons'
 import { PromptField } from './PromptField'
@@ -41,8 +41,7 @@ export function SettingsDialog({ settings: s, recentFolders, onChange, onClose }
         <label className="field">
           <span>Default agent for new sessions</span>
           <select value={s.defaultProvider} onChange={(e) => onChange({ defaultProvider: e.target.value as Provider })}>
-            <option value="claude">Claude Code</option>
-            <option value="codex">Codex</option>
+            {PROVIDERS.map((p) => <option key={p} value={p}>{providerName(p)}</option>)}
           </select>
         </label>
         <label className="field">
@@ -237,8 +236,7 @@ function QuickStartRow({ q, sealedByDefault, recentFolders, shortcut, onChange, 
       <label className="field">
         <span>Agent</span>
         <select value={q.provider ?? 'claude'} onChange={(e) => onChange({ provider: e.target.value as Provider })}>
-          <option value="claude">Claude Code</option>
-          <option value="codex">Codex</option>
+          {PROVIDERS.map((p) => <option key={p} value={p}>{providerName(p)}</option>)}
         </select>
       </label>
       <FolderField
@@ -264,10 +262,10 @@ function QuickStartRow({ q, sealedByDefault, recentFolders, shortcut, onChange, 
         placeholder="Opening prompt or /command (optional)"
       />
       {placeholders(prompt).length > 0 && <div className="hint">Asks for: {placeholders(prompt).join(', ')}</div>}
-      <label className="check">
+      {q.provider !== 'vibe' && <label className="check">
         <input type="checkbox" checked={q.sealed ?? sealedByDefault} onChange={(e) => onChange({ sealed: e.target.checked })} />
         <span>Sealed with snitcher</span>
-      </label>
+      </label>}
     </div>
   )
 }

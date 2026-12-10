@@ -2,7 +2,7 @@
 // It never reads Claude Code's history, never starts a process, and never writes a file.
 // Only the menu shortcuts still come from the real main process.
 import { cleanSetup } from '../shared/review'
-import type { Api, Review, ReviewComment, ReviewState, ReviewView, Session, Settings } from '../shared/types'
+import { sessionId, type Api, type Review, type ReviewComment, type ReviewState, type ReviewView, type Session, type Settings } from '../shared/types'
 
 const HOME = '/Users/demo'
 const now = Date.now()
@@ -171,7 +171,7 @@ export function protoApi(real: Api): Api {
       if (s) s.order = i
     }),
     newSession: async (cwd, prompt, provider = 'claude') => {
-      const id = `${provider === 'codex' ? 'codex:' : ''}demo-${crypto.randomUUID().slice(0, 8)}`
+      const id = sessionId(provider, `demo-${crypto.randomUUID().slice(0, 8)}`)
       sessions.unshift(fake(id, { provider, cwd, firstPrompt: prompt, isNew: !prompt, status: 'In Progress', order: -1, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), messageCount: 0 }))
       return id
     },

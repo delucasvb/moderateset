@@ -1,11 +1,11 @@
 // sessions.json: the user's own metadata, keyed by session id. Only edited fields are stored.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { HistoryInfo, Meta, OpenTab, Provider, QuickStart, Session, Settings } from '../shared/types'
-import { STATUSES } from '../shared/types'
+import { isProvider, sessionProvider, STATUSES, type HistoryInfo, type Meta, type OpenTab, type Provider, type QuickStart, type Session, type Settings } from '../shared/types'
 import { sortSessions } from '../shared/order'
 import { cleanCodexOptions } from '../shared/codex'
 import { cleanSetup } from '../shared/review'
+import { vibeHome } from './history/vibe'
 
 export type MetaMap = Record<string, Partial<Meta>>
 
@@ -52,13 +52,15 @@ export function cleanSettings(p: unknown, defaults: Settings, readOnlyDir: strin
   const str = (k: 'historyDir' | 'codexHistoryDir' | 'codexCommand' | 'metaFile' | 'terminalFont') => (typeof o[k] === 'string' && o[k].trim() ? o[k].trim() : defaults[k])
   const path = (k: 'historyDir' | 'codexHistoryDir' | 'metaFile') => (isAbsolute(str(k)) ? resolve(str(k)) : defaults[k])
   const metaFile = path('metaFile')
+  const protectedDirs = [readOnlyDir, resolve(readOnlyDir, '../.codex'), resolve(readOnlyDir, '../.vibe'),
+    vibeHome(dirname(readOnlyDir)), path('historyDir'), path('codexHistoryDir')]
   const size = typeof o.terminalFontSize === 'number' ? Math.round(o.terminalFontSize) : NaN
   return {
     historyDir: path('historyDir'),
     codexHistoryDir: path('codexHistoryDir'),
     codexCommand: /[\r\n\0]/.test(str('codexCommand')) ? defaults.codexCommand : str('codexCommand'),
-    defaultProvider: o.defaultProvider === 'codex' || o.defaultProvider === 'claude' ? o.defaultProvider : defaults.defaultProvider,
-    metaFile: metaFile.endsWith('.json') && ![readOnlyDir, resolve(readOnlyDir, '../.codex'), path('historyDir'), path('codexHistoryDir')].some((dir) => inside(metaFile, resolve(dir))) ? metaFile : defaults.metaFile,
+    defaultProvider: isProvider(o.defaultProvider) ? o.defaultProvider : defaults.defaultProvider,
+    metaFile: metaFile.endsWith('.json') && !protectedDirs.some((dir) => inside(metaFile, resolve(dir))) ? metaFile : defaults.metaFile,
     terminalFont: str('terminalFont'),
     terminalFontSize: size >= 8 && size <= 32 ? size : defaults.terminalFontSize,
     hideDone: typeof o.hideDone === 'boolean' ? o.hideDone : defaults.hideDone,
@@ -98,7 +100,9 @@ function cleanQuickStart(q: unknown): QuickStart[] {
   const folder = str('folder', 1000).trim()
   if (!folder.startsWith('/') && !folder.startsWith('~')) return []
   const codex = o.provider === 'codex' ? cleanCodexOptions(o.codex) : undefined
-  const out: QuickStart = { id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder, ...(o.provider === 'codex' && { provider: 'codex' as const }), ...(codex && { codex }) }
+  const provider = isProvider(o.provider) && o.provider !== 'claude' ? o.provider : undefined
+  const out: QuickStart = { id: str('id', 64) || Math.random().toString(36).slice(2), name: str('name', 80).trim() || folder, prompt: str('prompt', 20000), folder, ...(provider && { provider }), ...(codex && { codex }) }
+  if (provider === 'vibe') return [{ ...out, sealed: false }]
   return [typeof o.sealed === 'boolean' ? { ...out, sealed: o.sealed } : out]
 }
 
@@ -185,6 +189,6 @@ export function merge(history: HistoryInfo[], meta: MetaMap, exists: (path: stri
     known.add(n.id)
   }
   for (const [id, m] of Object.entries(meta))
-    if (!known.has(id)) out.push({ ...DEFAULT_META, ...m, id, provider: id.startsWith('codex:') ? 'codex' : 'claude', historyMissing: true, cwdExists: false })
+    if (!known.has(id)) out.push({ ...DEFAULT_META, ...m, id, provider: sessionProvider(id), historyMissing: true, cwdExists: false })
   return sortSessions(out)
 }

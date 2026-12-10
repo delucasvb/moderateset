@@ -30,6 +30,7 @@ export const SNITCHER_CODEX = '~/.local/bin/snitcher-codex'
  */
 export function sessionCommand(id: string, isNew = false, prompt?: string, codexCommand = 'codex', terminalNotifications = false, codex?: CodexOptions, claudeBin = 'claude'): string {
   const opening = prompt ? ` -- ${shellQuote(prompt)}` : ''
+  if (id.startsWith('vibe:')) return `vibe --workdir .${isNew ? opening : ` --resume ${shellQuote(id.slice(5))}`}`
   // A shared daemon uses its own originator, losing the new terminal's history identity.
   if (id.startsWith('codex:')) {
     const model = isNew && codex?.model ? ` --model ${shellQuote(codex.model)}` : ''

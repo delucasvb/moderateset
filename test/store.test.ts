@@ -180,6 +180,17 @@ test('Codex settings migrate old files, validate inputs, and retain command pref
   expect(cleanSettings({ quickStarts: [{ id: 'c', name: 'Codex', folder: '/repo', prompt: '', provider: 'codex' }] }, DEF, '/h/.claude').quickStarts[0].provider).toBe('codex')
 })
 
+test('Vibe can be the default or a quick start and keeps its history read-only', () => {
+  const settings = cleanSettings({
+    defaultProvider: 'vibe', metaFile: '/h/.vibe/logs/session/sessions.json',
+    quickStarts: [{ id: 'm', name: 'Vibe', provider: 'vibe', folder: '/repo', prompt: '', sealed: true }],
+  }, DEF, '/h/.claude')
+  expect(settings).toMatchObject({
+    defaultProvider: 'vibe', metaFile: DEF.metaFile,
+    quickStarts: [{ id: 'm', provider: 'vibe', sealed: false }],
+  })
+})
+
 test('Codex id handoff preserves metadata and tab aliases without duplicating the new session', () => {
   const startedAs = 'codex:temporary'
   const info: HistoryInfo = { ...h('codex:real', '2026-10-01'), provider: 'codex', startedAs }

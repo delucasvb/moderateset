@@ -347,7 +347,7 @@ export function App() {
   }
   /** Start a fresh session in a new tab. False if the folder doesn't exist. */
   const startSession = async (folder: string, prompt: string, provider: Provider = 'claude', codex: CodexOptions | undefined, sealed: boolean) => {
-    const id = await api.newSession(folder, prompt, provider, codex, sealed)
+    const id = await api.newSession(folder, prompt, provider, codex, provider !== 'vibe' && sealed)
     if (!id) return false
     rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
@@ -454,6 +454,7 @@ export function App() {
   const [reviewFor, setReviewFor] = useState<Session>()
   const askReview = (id: string) => {
     const s = find(id)
+    if (s?.provider === 'vibe') return
     if (!s || cannotResume(s)) return showToast('Cannot review this session', 'It needs its folder and at least one prompt.')
     setReviewFor(s)
   }
@@ -650,7 +651,7 @@ export function App() {
           onChange={(p) => selected && patch(selected.id, p)}
           onPlay={() => selected && play(selected.id)}
           onCopy={() => selected && copy(selected.id)}
-          onReview={selected ? () => askReview(selected.id) : undefined}
+          onReview={selected && selected.provider !== 'vibe' ? () => askReview(selected.id) : undefined}
           onHide={() => setDetailsOpen(false)}
         />
       )}

@@ -50,7 +50,7 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onRevie
             <span>Notes</span>
             <textarea className="mono" rows={7} value={s.notes} placeholder="Where we are / still to ask" onChange={(e) => onChange({ notes: e.target.value })} />
           </label>
-          {!s.historyMissing && (
+          {!s.historyMissing && s.provider !== 'vibe' && (
             <label className="check">
               {/* Codex: sealed and unsealed sessions keep their history apart (see SPEC.md → Sealed sessions). */}
               <input type="checkbox" checked={!!s.sealed} disabled={s.provider === 'codex'} onChange={(e) => onChange({ sealed: e.target.checked })} />
@@ -59,7 +59,7 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onRevie
           )}
           <div className="hint">
             Saved automatically
-            {s.historyMissing ? '' : s.provider === 'codex' ? '. Sealed is set when a Codex session starts' : '. Sealed applies from the next resume'}
+            {s.historyMissing || s.provider === 'vibe' ? '' : s.provider === 'codex' ? '. Sealed is set when a Codex session starts' : '. Sealed applies from the next resume'}
           </div>
 
           <div className="facts">
@@ -85,8 +85,8 @@ export function Details({ session: s, running, onChange, onPlay, onCopy, onRevie
                   <div className="hint">New session: waiting for {providerName(s.provider)} to save its history.</div>
                 ) : (
                   <>
-                    <div className="fact"><span>Messages</span><span>{s.messageCount}</span></div>
-                    <div className="fact stacked"><span>First prompt</span><span>"{s.firstPrompt}"</span></div>
+                    {s.messageCount !== undefined && <div className="fact"><span>Messages</span><span>{s.messageCount}</span></div>}
+                    {s.firstPrompt && <div className="fact stacked"><span>{s.provider === 'vibe' ? 'Preview' : 'First prompt'}</span><span>"{s.firstPrompt}"</span></div>}
                   </>
                 )}
               </>

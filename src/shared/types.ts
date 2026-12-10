@@ -1,8 +1,12 @@
 export type Status = 'In Progress' | 'Parked' | 'Done'
 export const STATUSES: Status[] = ['In Progress', 'Parked', 'Done']
 
-export type Provider = 'claude' | 'codex'
-export const providerName = (provider?: Provider) => provider === 'codex' ? 'Codex' : 'Claude Code'
+export const PROVIDERS = ['claude', 'codex', 'vibe'] as const
+export type Provider = typeof PROVIDERS[number]
+export const isProvider = (value: unknown): value is Provider => PROVIDERS.some((provider) => provider === value)
+export const providerName = (provider: Provider = 'claude') => ({ claude: 'Claude Code', codex: 'Codex', vibe: 'Vibe' })[provider]
+export const sessionProvider = (id: string): Provider => id.startsWith('vibe:') ? 'vibe' : id.startsWith('codex:') ? 'codex' : 'claude'
+export const sessionId = (provider: Provider, id: string) => provider === 'claude' ? id : `${provider}:${id}`
 
 export const CODEX_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
 export type CodexEffort = (typeof CODEX_EFFORTS)[number]
@@ -83,7 +87,7 @@ export interface ExistingReview {
 export interface HistoryInfo {
   id: string
   provider: Provider
-  /** Temporary app id used before Codex assigned its own session id. */
+  /** Temporary app id used before the CLI assigned its own session id. */
   startedAs?: string
   cwd: string
   /** Where Claude Code works now, when it moved away from cwd (into a worktree or a subfolder). */
@@ -93,7 +97,7 @@ export interface HistoryInfo {
   aiTitle?: string
   createdAt: string
   lastActiveAt: string
-  messageCount: number
+  messageCount?: number
   /** Claude Code carries this conversation on in that session (it copied the history there). */
   continuedIn?: string
 }
