@@ -10,6 +10,8 @@ import { IS_MAC, key, USER_SHELL } from './platform'
 import type { Command, QuickStart } from '../shared/types'
 import { placeholders } from '../shared/quickstart'
 
+declare const __BUILD_COMMIT__: string
+
 let win: BrowserWindow | undefined
 
 // `npm run proto`: a clickable prototype. No history, terminals, snitcher or settings; the renderer fakes them.
@@ -178,6 +180,9 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(async () => {
+  if (IS_MAC && __BUILD_COMMIT__) {
+    app.setAboutPanelOptions({ applicationVersion: app.getVersion(), version: __BUILD_COMMIT__ })
+  }
   if (PROTO) {
     buildMenu()
     createWindow()
