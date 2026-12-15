@@ -346,8 +346,8 @@ export function App() {
     selectShell(activeTab, sp.shells[(i + step + sp.shells.length) % sp.shells.length])
   }
   /** Start a fresh session in a new tab. False if the folder doesn't exist. */
-  const startSession = async (folder: string, prompt: string, provider: Provider = 'claude', codex: CodexOptions | undefined, sealed: boolean) => {
-    const id = await api.newSession(folder, prompt, provider, codex, provider !== 'vibe' && sealed)
+  const startSession = async (folder: string, prompt: string, provider: Provider = 'claude', codex: CodexOptions | undefined, sealed: boolean, askCreate = false) => {
+    const id = await api.newSession(folder, prompt, provider, codex, provider !== 'vibe' && sealed, askCreate)
     if (!id) return false
     rememberFolder(folder)
     setSessions(await api.listSessions()) // includes the new row, so play() can find it
@@ -661,7 +661,7 @@ export function App() {
           initialProvider={settings?.defaultProvider ?? 'claude'}
           sealedByDefault={settings?.sealedByDefault ?? true}
           recentFolders={recentFolders}
-          onStart={startSession}
+          onStart={(folder, prompt, provider, codex, sealed) => startSession(folder, prompt, provider, codex, sealed, true)}
           onSaveQuickStart={(name, folder, prompt, provider, codex, sealed) =>
             settings && changeSettings({ quickStarts: [...settings.quickStarts, { id: crypto.randomUUID(), name, folder, prompt, provider, ...(codex && { codex }), sealed }] })
           }

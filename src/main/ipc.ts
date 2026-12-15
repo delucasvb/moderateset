@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync, watch, type FSWatcher } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { clipboard, dialog, ipcMain, Menu, shell, type BrowserWindow } from 'electron'
@@ -300,11 +300,24 @@ export async function setupIpc(
     push()
     return n.id
   }
-  ipcMain.handle('session:new', (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown, codexIn: unknown, sealed: unknown) => {
+  ipcMain.handle('session:new', async (_e, cwdIn: unknown, promptIn: unknown, providerIn: unknown, codexIn: unknown, sealed: unknown, askCreate: unknown) => {
     const provider = providerIn ?? settings.defaultProvider
     if (!isProvider(provider) || (provider === 'vibe' && sealed === true)) return undefined
     const cwd = typeof cwdIn === 'string' ? expandHome(cwdIn.trim()) : ''
-    if (!isAbsolute(cwd) || !isDir(cwd)) return undefined
+    if (!isAbsolute(cwd)) return undefined
+    if (!isDir(cwd) && askCreate === true) {
+      try {
+        statSync(cwd)
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+        const opts = { type: 'question' as const, buttons: ['Create folder', 'Cancel'], defaultId: 0, cancelId: 1, message: 'Folder does not exist. Create it?', detail: cwd }
+        const w = win()
+        const answer = w ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts)
+        if (answer.response !== 0) return undefined
+        await mkdir(cwd, { recursive: true })
+      }
+    }
+    if (!isDir(cwd)) return undefined
     const codex = provider === 'codex' ? cleanCodexOptions(codexIn) : undefined
     return createSession(cwd, typeof promptIn === 'string' ? promptIn.trim() : '', provider, codex, sealed === true)
   })

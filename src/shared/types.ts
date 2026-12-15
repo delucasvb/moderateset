@@ -296,7 +296,7 @@ export interface Api {
    * Start a session in `cwd` (may start with ~), optionally with a prompt; provider defaults to settings.
    * Returns its id, or undefined if the folder doesn't exist.
    */
-  newSession(cwd: string, prompt?: string, provider?: Provider, codex?: CodexOptions, sealed?: boolean): Promise<string | undefined>
+  newSession(cwd: string, prompt?: string, provider?: Provider, codex?: CodexOptions, sealed?: boolean, askCreate?: boolean): Promise<string | undefined>
   /** Suggestions from the configured Codex home's local model cache. */
   listCodexModels(): Promise<CodexModel[]>
   /** Subfolders for autocomplete: of `partial` if it ends in /, else siblings starting with its last part. */

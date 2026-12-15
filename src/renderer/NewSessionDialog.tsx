@@ -60,10 +60,15 @@ export function NewSessionDialog({ initialFolder, initialProvider, sealedByDefau
   const start = async () => {
     if (!folder.trim() || busy) return
     setBusy(true)
-    const ok = await onStart(folder.trim(), prompt, provider, options, provider !== 'vibe' && sealed)
-    setBusy(false)
-    if (ok) ref.current?.close()
-    else setError('Folder not found')
+    try {
+      const ok = await onStart(folder.trim(), prompt, provider, options, provider !== 'vibe' && sealed)
+      if (ok) ref.current?.close()
+      else setError('Folder not found')
+    } catch {
+      setError('Could not create or open folder')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (

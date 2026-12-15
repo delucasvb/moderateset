@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { expect, test, vi } from 'vitest'
 import { defaultSettings, setupIpc } from '../src/main/ipc'
 import { openPty, openSealedPty } from '../src/main/pty'
 
-vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() } }))
+vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() }, dialog: { showMessageBox: vi.fn() } }))
 vi.mock('../src/main/pty', () => ({
   SHELL_TERM: /^(.+):shell:\d+$/, openPty: vi.fn(() => true), followSession: vi.fn(), isRunning: vi.fn(() => false),
   openSealedPty: vi.fn(), sealedRunning: vi.fn(() => false),
@@ -25,6 +25,17 @@ test('IPC keeps Codex choices through a shell launch and a failed start, then co
   }
   try {
     expect(await invoke('codex:models')).toEqual([])
+    const missing = join(dir, 'new', 'project')
+    expect(await invoke('session:new', missing)).toBeUndefined()
+    expect(dialog.showMessageBox).not.toHaveBeenCalled()
+    vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 1, checkboxChecked: false })
+    expect(await invoke('session:new', missing, '', 'claude', undefined, false, true)).toBeUndefined()
+    vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    expect(await invoke('session:new', missing, '', 'claude', undefined, false, true)).toEqual(expect.any(String))
+    const file = join(dir, 'existing-file')
+    writeFileSync(file, '')
+    expect(await invoke('session:new', file, '', 'claude', undefined, false, true)).toBeUndefined()
+    expect(dialog.showMessageBox).toHaveBeenCalledTimes(2)
     const id = await invoke('session:new', dir, 'hello', 'codex', { model: ' chosen-model ', effort: 'high', unknown: 'ignored' })
     expect(await invoke('pty:open', `${id}:shell:1`, 80, 24)).toBe(true)
     expect(vi.mocked(openPty).mock.lastCall?.slice(7)).toEqual([undefined, 'codex', undefined])
