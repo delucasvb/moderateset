@@ -84,7 +84,7 @@ function withDatabases<T>(dbDir: string, read: (state: DatabaseSync, history: Da
   }
 }
 
-function scanDatabase(dbDir: string): HistoryInfo[] {
+function scanDatabase(dbDir: string, rollouts: ReadonlyMap<string, HistoryInfo>): HistoryInfo[] {
   return withDatabases(dbDir, (state, history) => {
     const counts = new Map(history.prepare(`
       SELECT thread_id, count(*) AS count FROM thread_items
@@ -95,8 +95,11 @@ function scanDatabase(dbDir: string): HistoryInfo[] {
       if (!ID.test(id) || typeof r.cwd !== 'string' || !r.cwd.startsWith('/')) return []
       if (typeof r.source !== 'string' || r.source === 'subagent' || r.source.startsWith('{')) return []
       const firstPrompt = typeof r.first_user_message === 'string' ? r.first_user_message.replace(/\s+/g, ' ').slice(0, 500) : ''
-      const startedAs = typeof r.originator === 'string' ? ORIGIN.exec(r.originator)?.[1] : undefined
-      if (!firstPrompt && !startedAs) return []
+      const rollout = rollouts.get(id)
+      const launch = typeof r.originator === 'string' ? ORIGIN.exec(r.originator)?.[1] : undefined
+      // Only the rollout records fork ancestry. Use its launch alias when available.
+      const startedAs = rollout ? rollout.startedAs : launch && `codex:${launch}`
+      if (!firstPrompt && !startedAs && !rollout) return []
       const created = Number(r.created_at_ms ?? Number(r.created_at) * 1000)
       const updated = Number(r.updated_at_ms ?? Number(r.updated_at) * 1000)
       if (!Number.isFinite(new Date(created).getTime()) || !Number.isFinite(new Date(updated).getTime())) return []
@@ -106,7 +109,7 @@ function scanDatabase(dbDir: string): HistoryInfo[] {
         gitBranch: typeof r.git_branch === 'string' && r.git_branch !== 'HEAD' ? r.git_branch : undefined,
         createdAt: new Date(created).toISOString(), lastActiveAt: new Date(updated).toISOString(),
         messageCount: counts.get(r.id) ?? 0,
-        ...(startedAs && { startedAs: `codex:${startedAs}` }),
+        ...(startedAs && { startedAs }),
       }]
     })
   }) ?? []
@@ -160,6 +163,7 @@ interface RecordLine {
     cwd?: string
     timestamp?: string
     originator?: string
+    forked_from_id?: string
     source?: unknown
     git?: { branch?: string }
     type?: string
@@ -213,9 +217,11 @@ export function parseCodexSession(id: string, text: string): HistoryInfo | undef
   if (meta.source === 'subagent' || (typeof meta.source === 'object' && meta.source !== null && 'subagent' in meta.source)) return
   const entries = transcript(lines)
   const firstPrompt = entries.find((e) => e.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 500)
-  const startedAs = typeof meta.originator === 'string' ? ORIGIN.exec(meta.originator)?.[1] : undefined
-  // Include app-created sessions before the first prompt, so a tab can acquire its real id immediately.
-  if (!firstPrompt && !startedAs) return
+  const fork = typeof meta.forked_from_id === 'string' && ID.test(`codex:${meta.forked_from_id}`)
+  // Codex copies the originator to forks, but it belongs to the original launch.
+  const startedAs = !fork && typeof meta.originator === 'string' ? ORIGIN.exec(meta.originator)?.[1] : undefined
+  // Include app launches and forks before their first prompt.
+  if (!firstPrompt && !startedAs && !fork) return
   const timestamps = [meta.timestamp, ...lines.map((o) => o.timestamp)].map((t) => typeof t === 'string' ? Date.parse(t) : NaN).filter(Number.isFinite)
   if (!timestamps.length) return
   const branch = meta.git?.branch
@@ -265,12 +271,22 @@ export async function scanCodexHistory(dir: string, cache: HistoryCache = new Ma
   // A remaining rollout can be an old snapshot of a migrated conversation: SQLite wins. Then the newest of the
   // Mac's and the sealed databases (a session is in one of them only, unless its sealed setting changed).
   const fromDb = new Map<string, HistoryInfo>()
-  for (const session of dbDirs(dir).flatMap(scanDatabase)) {
+  for (const session of dbDirs(dir).flatMap((d) => scanDatabase(d, byId))) {
     const prev = fromDb.get(session.id)
     if (!prev || session.lastActiveAt > prev.lastActiveAt) fromDb.set(session.id, session)
   }
   for (const session of fromDb.values()) byId.set(session.id, session)
-  return [...byId.values()]
+  // Without rollouts, the oldest thread with a shared marker is the original launch.
+  const launches = new Map<string, HistoryInfo>()
+  for (const session of byId.values()) {
+    if (!session.startedAs) continue
+    const owner = launches.get(session.startedAs)
+    if (!owner || session.createdAt < owner.createdAt || (session.createdAt === owner.createdAt && session.id < owner.id))
+      launches.set(session.startedAs, session)
+  }
+  return [...byId.values()].map((session) => session.startedAs && launches.get(session.startedAs) !== session
+    ? { ...session, startedAs: undefined }
+    : session)
 }
 
 export async function readCodexTranscript(dir: string, id: string): Promise<TranscriptEntry[]> {

@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, test, vi } from 'vitest'
 import { parseCodexSession, parseCodexTranscript, readCodexTranscript, scanCodexHistory, watchCodexHistory } from '../src/main/history/codex'
 import type { HistoryCache } from '../src/main/history'
-import { merge } from '../src/main/store'
+import { continuations, latestOf, merge } from '../src/main/store'
+import { sessionCommand } from '../src/shared/resume'
 
 const FIX = join(import.meta.dirname, 'fixtures/codex')
 const ID = 'codex:55555555-5555-4555-8555-555555555555'
@@ -181,6 +182,41 @@ test('SQLite ignores subagents, empty external sessions and unsafe metadata; app
     expect(sessions).toHaveLength(1)
     expect(sessions[0]).toMatchObject({ id: ID, firstPrompt: '', startedAs: appId })
     expect(merge(sessions, {}, () => true, [{ id: appId, provider: 'codex', cwd: '/x', createdAt: '2026-10-21' }]).map((s) => s.id)).toEqual([ID])
+  } finally { db.close() }
+})
+
+test('a fork keeps its own resume id and cannot take over the original launch alias', async () => {
+  const db = sqliteHistory()
+  const fork = 'codex:77777777-7777-4777-8777-777777777777'
+  const launch = 'codex:66666666-6666-4666-8666-666666666666'
+  try {
+    db.addThread()
+    db.addThread(fork)
+    db.state.prepare('UPDATE threads SET originator = ?').run(`moderateset-${launch.slice(6)}`)
+    db.state.prepare('UPDATE threads SET created_at = created_at + 60 WHERE id = ?').run(fork.slice(6))
+    const check = async () => {
+      const history = await scanCodexHistory(db.dir)
+      const next = continuations(history)
+      expect(latestOf(launch, next)).toBe(ID)
+      const sessions = merge(history, {}, () => true)
+      expect(sessions.map((s) => s.id).sort()).toEqual([ID, fork])
+      for (const id of [ID, fork]) {
+        expect(sessionCommand(latestOf(id, next))).toBe(`codex --no-daemon resume '${id.slice(6)}'`)
+      }
+    }
+    await check() // SQLite still has both rows after the rollouts are removed.
+
+    mkdirSync(db.dir)
+    const forkRollout = TEXT.replace(ID.slice(6), fork.slice(6))
+      .replace('"payload":{', `"payload":{"forked_from_id":"${ID.slice(6)}",`)
+    expect(parseCodexSession(fork, forkRollout)?.startedAs).toBeUndefined()
+    writeFileSync(join(db.dir, `rollout-date-${fork.slice(6)}.jsonl`), forkRollout)
+    await check()
+
+    db.state.prepare('DELETE FROM threads WHERE id = ?').run(ID.slice(6))
+    const history = await scanCodexHistory(db.dir)
+    expect(merge(history, {}, () => true).map((s) => s.id)).toEqual([fork])
+    expect(continuations(history).has(launch)).toBe(false)
   } finally { db.close() }
 })
 
