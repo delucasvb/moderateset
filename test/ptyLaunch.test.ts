@@ -77,3 +77,20 @@ test('sealed launches go through snitcher: Codex without the configured command 
   expect(script()).toMatch(/exec '\/h\/\.local\/bin\/snitcher-x' --settings .* --resume 'claude-id'$/)
   expect(claudeOpts.env).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: 'tok' })
 })
+
+test('Codex fork markers are detected across terminal writes', () => {
+  const started = vi.fn()
+  const created = vi.fn()
+  openPty(ID, ID, 'resume', '/repo', 80, 24, { ...events, forkStarted: started, forkCreated: created })
+  const child = vi.mocked(spawn).mock.results.at(-1)?.value
+  const onData = vi.mocked(child!.onData).mock.calls[0][0]
+  onData('\x1b[32mForking con')
+  onData('versation…\x1b[0m')
+  expect(started).toHaveBeenCalledWith(ID, ID)
+  onData('Fork created. You can ')
+  onData('continue here.')
+  expect(created).toHaveBeenCalledWith(ID, ID)
+  onData('Forking conversation… Fork created. You can continue here.' + ' '.repeat(5000))
+  expect(started).toHaveBeenCalledTimes(2)
+  expect(created).toHaveBeenCalledTimes(2)
+})

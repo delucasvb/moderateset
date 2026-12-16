@@ -89,6 +89,8 @@ export interface HistoryInfo {
   provider: Provider
   /** Temporary app id used before the CLI assigned its own session id. */
   startedAs?: string
+  /** Parent of a Codex fork, when its rollout is available. */
+  forkedFrom?: string
   cwd: string
   /** Where Claude Code works now, when it moved away from cwd (into a worktree or a subfolder). */
   lastCwd?: string
@@ -288,6 +290,8 @@ export interface Api {
   listSessions(): Promise<Session[]>
   /** Called with the full list whenever history changes. Returns an unsubscribe function. */
   onSessions(cb: (sessions: Session[]) => void): () => void
+  onFork(cb: (from: string, to: string) => void): () => void
+  onForkError(cb: (termId: string, message: string) => void): () => void
   /** Merged into the store at once, written to disk shortly after. */
   updateMeta(id: string, patch: Partial<Meta>): Promise<void>
   /** New order of one group (pinned or not), top to bottom. */
@@ -370,7 +374,7 @@ export interface Api {
      * Start a terminal; no-op if it runs already. False if the session cannot be resumed.
      * `termId` is a session id (Claude Code) or `<session id>:shell:<n>` (a shell in its folder).
      */
-    open(termId: string, cols: number, rows: number): Promise<boolean>
+    open(termId: string, cols: number, rows: number, sessionId?: string): Promise<boolean>
     write(id: string, data: string): void
     resize(id: string, cols: number, rows: number): void
     /** Ends the process. */

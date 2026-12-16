@@ -209,9 +209,11 @@ test('a fork keeps its own resume id and cannot take over the original launch al
     mkdirSync(db.dir)
     const forkRollout = TEXT.replace(ID.slice(6), fork.slice(6))
       .replace('"payload":{', `"payload":{"forked_from_id":"${ID.slice(6)}",`)
+    expect(parseCodexSession(fork, forkRollout)).toMatchObject({ forkedFrom: ID })
     expect(parseCodexSession(fork, forkRollout)?.startedAs).toBeUndefined()
     writeFileSync(join(db.dir, `rollout-date-${fork.slice(6)}.jsonl`), forkRollout)
     await check()
+    expect((await scanCodexHistory(db.dir)).find((session) => session.id === fork)?.forkedFrom).toBe(ID)
 
     db.state.prepare('DELETE FROM threads WHERE id = ?').run(ID.slice(6))
     const history = await scanCodexHistory(db.dir)

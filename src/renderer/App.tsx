@@ -81,6 +81,7 @@ export function App() {
   const tabs = groups.flatMap((g) => g.tabs)
   const [spaces, setSpaces] = useState<Record<string, Space>>({})
   // Claude Code terminals whose process ended by itself. The tab stays, but no longer counts as running.
+  const [forkErrors, setForkErrors] = useState<Record<string, string>>({})
   const [exited, setExited] = useState<Set<string>>(new Set())
   const [waitingTerms, setWaitingTerms] = useState<Set<string>>(new Set())
   const setWaiting = useCallback((termId: string, waiting: boolean) => {
@@ -100,6 +101,7 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const shellCounter = useRef(0)
+  const agentCounter = useRef(0)
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   // Tabs open at the last quit reopen once, at launch. Until then nothing is saved over them.
@@ -136,13 +138,25 @@ export function App() {
       setRestored(true)
     })
     // Claude Code may continue a conversation under a new session id: its tab, terminals and selection follow.
-    return api.onSessions((all) => {
+    const stopSessions = api.onSessions((all) => {
       setSessions(all)
       const to = newestIds(all)
       setGroups((gs) => renameIn(gs, to))
       setSpaces((sp) => Object.fromEntries(Object.entries(sp).map(([k, v]) => [to(k), v])))
       setSelectedId((id) => id && to(id))
     })
+    const stopFork = api.onFork((from, to) => {
+      setGroups((gs) => renameIn(gs, (id) => id === from ? to : id))
+      setSpaces((all) => {
+        if (!all[from] || all[to]) return all
+        const next = { ...all, [to]: all[from] }
+        delete next[from]
+        return next
+      })
+      setSelectedId((id) => id === from ? to : id)
+    })
+    const stopForkError = api.onForkError((id, message) => setForkErrors((all) => ({ ...all, [id]: message })))
+    return () => { stopSessions(); stopFork(); stopForkError() }
   }, [])
   const changeSettings = (p: Partial<Settings>) => void api.setSettings(p).then(setSettings)
 
@@ -228,12 +242,12 @@ export function App() {
     const s = find(id)
     if (!s || cannotResume(s)) return
     openTab(id, side)
-    const term = spaces[id]?.term ?? id
-    if (!spaces[id]?.claude) updateSpace(id, (sp) => ({ ...sp, claude: true })) // the new TerminalView starts it
+    const term = spaces[id]?.term ?? (Object.values(spaces).some((sp) => sp.term === id) ? `${id}:agent:${++agentCounter.current}` : id)
+    if (!spaces[id]?.claude) updateSpace(id, (sp) => ({ ...sp, term, claude: true })) // the new TerminalView starts it
     else if (exited.has(term)) {
       clearExited(term)
       setWaiting(term, false)
-      restart(term)
+      restart(term, id)
     }
     select(id)
     focusTerm(term)
@@ -617,6 +631,7 @@ export function App() {
                 visible={id === shown(gi)}
                 font={settings.terminalFont}
                 fontSize={settings.terminalFontSize}
+                forkError={forkErrors[sp.term]}
                 onPlay={() => play(id)}
                 onWaiting={setWaiting}
                 onNewShell={() => newShell(id)}

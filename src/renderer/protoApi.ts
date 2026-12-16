@@ -158,6 +158,8 @@ export function protoApi(real: Api): Api {
     mac: real.mac,
     shellName: 'zsh',
     listSessions: async () => sessions.map((s) => ({ ...s })),
+    onFork: () => () => {},
+    onForkError: () => () => {},
     onSessions: (cb) => {
       sessionCbs.add(cb)
       return () => void sessionCbs.delete(cb)

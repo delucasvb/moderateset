@@ -4,6 +4,7 @@
 import { opendirSync } from 'node:fs'
 import { spawn, type IPty } from 'node-pty'
 import { basename } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import { sessionCommand, shellQuote } from '../shared/resume'
 import { sessionProvider, type CodexOptions } from '../shared/types'
 import { vibeTerminalKey } from './history/vibe'
@@ -38,6 +39,8 @@ function env(): Record<string, string> {
 export interface PtyEvents {
   data: (id: string, data: string) => void
   exit: (id: string, code: number) => void
+  forkStarted?: (id: string, sessionId: string) => void
+  forkCreated?: (id: string, sessionId: string) => void
 }
 
 /**
@@ -90,7 +93,29 @@ export function openPty(
   ptys.set(termId, p)
   if (kind !== 'shell') sessionOf.set(termId, sessionId)
   if (sealedWith) sealed.add(termId)
+  let forkOutput = ''
+  let forking = false
+  let forkReported = false
   p.onData((d) => {
+    if (provider === 'codex' && kind !== 'shell') {
+      forkOutput += d
+      const plain = stripVTControlCharacters(forkOutput)
+      const current = sessionOf.get(termId)
+      // shortcut: Codex's English TUI messages are private, update these markers if Codex changes them.
+      if (!forking && current && plain.includes('Forking conversation')) {
+        forking = true
+        forkReported = false
+        forkOutput = plain.slice(plain.indexOf('Forking conversation') + 'Forking conversation'.length)
+        on.forkStarted?.(termId, current)
+      }
+      if (!forkReported && current && stripVTControlCharacters(forkOutput).includes('Fork created. You can continue here.')) {
+        forking = false
+        forkReported = true
+        forkOutput = ''
+        on.forkCreated?.(termId, current)
+      }
+      forkOutput = forkOutput.slice(-4096)
+    }
     lastOutput.set(termId, Date.now())
     on.data(termId, d)
   })
@@ -194,6 +219,7 @@ export function closePty(id: string) {
 
 /** Whether the session's Claude Code process runs. Shells don't count. */
 export const isRunning = (sessionId: string) => [...sessionOf.values()].includes(sessionId)
+export const terminalSession = (termId: string) => sessionOf.get(termId)
 
 /** Claude Code continued `from` in session `to`: its running terminal now counts for `to`. */
 export function followSession(from: string, to: string) {

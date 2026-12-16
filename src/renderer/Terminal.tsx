@@ -59,14 +59,15 @@ export function clearFind(id: string) {
 }
 
 /** Resume again in an existing tab after the process ended. */
-export function restart(id: string) {
+export function restart(id: string, sessionId: string) {
   const t = terms.get(id)
-  if (t) void api.pty.open(id, t.term.cols, t.term.rows)
+  if (t) void api.pty.open(id, t.term.cols, t.term.rows, sessionId)
 }
 
 interface Props {
   /** Terminal id: a session id (Claude Code) or `<session id>:shell:<n>`. */
   id: string
+  sessionId?: string
   active: boolean
   font: string
   fontSize: number
@@ -105,7 +106,9 @@ function urlLinks(term: XTerm, el: HTMLElement): ILinkProvider {
   }
 }
 
-export function TerminalView({ id, active, font, fontSize, provider, onWaiting }: Props) {
+export function TerminalView({ id, sessionId, active, font, fontSize, provider, onWaiting }: Props) {
+  const sessionRef = useRef(sessionId)
+  useEffect(() => { sessionRef.current = sessionId }, [sessionId])
   const ref = useRef<HTMLDivElement>(null)
   // Options at creation time; font changes later go through the effect below.
   const initial = useRef({ font, fontSize, provider })
@@ -178,7 +181,7 @@ export function TerminalView({ id, active, font, fontSize, provider, onWaiting }
         pendingFocus = undefined
         term.focus()
       }
-      void api.pty.open(id, term.cols, term.rows) // no-op if already running (e.g. React StrictMode remount)
+      void api.pty.open(id, term.cols, term.rows, sessionRef.current) // no-op if already running (e.g. React StrictMode remount)
     })
     const ro = new ResizeObserver(() => el.offsetParent && terms.has(id) && fit.fit()) // skip while hidden
     ro.observe(el)

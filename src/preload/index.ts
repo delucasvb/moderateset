@@ -16,6 +16,8 @@ const api: Api = {
   shellName: arg('shell'),
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   onSessions: (cb) => listen<[Session[]]>('sessions:changed', cb),
+  onFork: (cb) => listen<[string, string]>('session:fork', cb),
+  onForkError: (cb) => listen<[string, string]>('session:forkError', cb),
   updateMeta: (id, patch) => ipcRenderer.invoke('meta:update', id, patch),
   reorder: (ids) => ipcRenderer.invoke('sessions:reorder', ids),
   copyResume: (id) => ipcRenderer.invoke('copy:resume', id),
@@ -57,7 +59,7 @@ const api: Api = {
     onChanged: (cb) => listen<[string]>('review:changed', cb),
   },
   pty: {
-    open: (id, cols, rows) => ipcRenderer.invoke('pty:open', id, cols, rows),
+    open: (id, cols, rows, sessionId) => ipcRenderer.invoke('pty:open', id, cols, rows, sessionId),
     write: (id, data) => ipcRenderer.send('pty:write', id, data),
     resize: (id, cols, rows) => ipcRenderer.send('pty:resize', id, cols, rows),
     close: (id) => ipcRenderer.send('pty:close', id),

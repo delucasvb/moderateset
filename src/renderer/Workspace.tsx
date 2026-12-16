@@ -27,6 +27,7 @@ interface Props {
   visible: boolean
   font: string
   fontSize: number
+  forkError?: string
   onPlay: () => void
   onWaiting: (id: string, waiting: boolean) => void
   onNewShell: () => void
@@ -50,13 +51,14 @@ export function Workspace(p: Props) {
   return (
     <div className="workspace" ref={ref} hidden={!p.visible} data-group={p.group} style={{ gridColumn: p.column }}>
       <div className="claude-area">
+        {p.forkError && <div role="alert" className="fork-error">{p.forkError}</div>}
         {claude ? (
           <>
             {/* The Desk takes the first slot, also when empty: the terminal stays in place and never remounts. */}
             <div className="review-split">
               {p.desk ?? null}
               <div className="desk-term">
-                <TerminalView id={p.space.term} active={p.visible} font={p.font} fontSize={p.fontSize} provider={p.session.provider} onWaiting={p.onWaiting} />
+                <TerminalView id={p.space.term} sessionId={p.session.id} active={p.visible} font={p.font} fontSize={p.fontSize} provider={p.session.provider} onWaiting={p.onWaiting} />
               </div>
             </div>
             {p.find === p.space.term && <FindBar key={p.find} termId={p.find} sessionId={p.session.id} onClose={p.onCloseFind} />}

@@ -11,7 +11,7 @@ import { listSlashCommands } from './commands'
 import { listCodexModels } from './codexModels'
 import { cleanCodexOptions } from '../shared/codex'
 import { shellFolder } from './worktree'
-import { closePty, followSession, isRunning, openPty, openSealedPty, resizePty, sealedRunning, SHELL_TERM, writePty } from './pty'
+import { closePty, followSession, isRunning, terminalSession, openPty, openSealedPty, resizePty, sealedRunning, SHELL_TERM, writePty } from './pty'
 import { setupSnitcher } from './snitcher'
 import { key } from './platform'
 import { carryMeta, cleanOpenTabs, cleanPatch, continuations, latestOf, patchSettings, loadMeta, loadSettings, merge, saveMeta, writeJsonAtomic, type MetaMap, type NewSession } from './store'
@@ -448,17 +448,73 @@ export async function setupIpc(
       .slice(0, 50)
   })
 
+  const pendingForks = new Map<string, { from: string; known: Set<string>; started: number; timer: ReturnType<typeof setTimeout> }>()
+  const forkError = (termId: string) => send('session:forkError', termId,
+    'Moderateset could not identify the new Codex fork. Restart Moderateset before opening these sessions to avoid opening the same conversation twice.')
+  const clearPendingFork = (termId: string) => {
+    const pending = pendingForks.get(termId)
+    if (pending) clearTimeout(pending.timer)
+    pendingForks.delete(termId)
+  }
+
+  // Codex confirms a fork in its TUI before its rollout and SQLite row may be visible.
+  async function resolveFork(termId: string, from: string) {
+    const pending = pendingForks.get(termId)
+    if (!pending || pending.from !== from) {
+      forkError(termId)
+      return
+    }
+    clearTimeout(pending.timer)
+    try {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await scan()
+        if (terminalSession(termId) !== from || pendingForks.get(termId) !== pending) return
+        const candidates = history.filter((h) => h.forkedFrom === from && !pending.known.has(h.id)
+          && Date.parse(h.createdAt) >= pending.started - 2000)
+        if (candidates.length > 1) break
+        if (candidates.length === 1) {
+          const to = candidates[0].id
+          if (isRunning(to) || settings.openTabs.some((tab) => tab.id === to)) break
+          followSession(from, to)
+          pendingForks.delete(termId)
+          push()
+          send('session:fork', from, to)
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500))
+      }
+    } catch (error) {
+      console.error('Finding Codex fork failed', error)
+    }
+    if (pendingForks.get(termId) === pending && terminalSession(termId) === from) {
+      clearPendingFork(termId)
+      forkError(termId)
+    }
+  }
+
   // A terminal id is a session id (Claude) or `<session id>:shell:<n>`. The session must be known.
-  ipcMain.handle('pty:open', (_e, termId: unknown, cols: unknown, rows: unknown) => {
+  ipcMain.handle('pty:open', (_e, termId: unknown, cols: unknown, rows: unknown, sessionIn: unknown) => {
     if (typeof termId !== 'string') return false
     const shell = SHELL_TERM.exec(termId)
-    const h = startable(shell ? shell[1] : termId)
+    const h = startable(shell ? shell[1] : typeof sessionIn === 'string' ? sessionIn : termId)
     if (!h) return false
     const kind = shell ? 'shell' : h.isNew ? 'new' : 'resume'
     const options = kind === 'new' ? pendingStarts.get(h.id) : undefined
     const cwd = kind === 'shell' ? shellFolder(h.cwd, h.lastCwd) : h.cwd
     const size = [Math.max(2, num(cols)) || 80, Math.max(2, num(rows)) || 24] as const
-    const on = { data: (sid: string, data: string) => send('pty:data', sid, data), exit: (sid: string, code: number) => send('pty:exit', sid, code) }
+    const on = {
+      data: (sid: string, data: string) => send('pty:data', sid, data),
+      exit: (sid: string, code: number) => { clearPendingFork(sid); send('pty:exit', sid, code) },
+      forkStarted: (sid: string, from: string) => {
+        clearPendingFork(sid)
+        const timer = setTimeout(() => {
+          clearPendingFork(sid)
+          if (terminalSession(sid) === from) forkError(sid)
+        }, 30000)
+        pendingForks.set(sid, { from, known: new Set(history.map((h) => h.id)), started: Date.now(), timer })
+      },
+      forkCreated: (sid: string, from: string) => void resolveFork(sid, from),
+    }
     // Shells always run on the Mac; only the agent is sealed.
     const provider = sessionProvider(h.id)
     if (kind !== 'shell' && provider !== 'vibe' && meta[h.id]?.sealed) {
@@ -480,6 +536,7 @@ export async function setupIpc(
   ipcMain.on('pty:resize', (_e, id: unknown, cols: unknown, rows: unknown) => typeof id === 'string' && resizePty(id, num(cols), num(rows)))
   ipcMain.on('pty:close', (_e, id: unknown) => {
     if (typeof id !== 'string') return
+    clearPendingFork(id)
     closePty(id)
     if (fresh.has(id)) void dropUnstarted([id]).catch((e) => console.error('checking new session failed', e))
   })

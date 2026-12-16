@@ -110,6 +110,7 @@ function scanDatabase(dbDir: string, rollouts: ReadonlyMap<string, HistoryInfo>)
         createdAt: new Date(created).toISOString(), lastActiveAt: new Date(updated).toISOString(),
         messageCount: counts.get(r.id) ?? 0,
         ...(startedAs && { startedAs }),
+        ...(rollout?.forkedFrom && { forkedFrom: rollout.forkedFrom }),
       }]
     })
   }) ?? []
@@ -233,6 +234,7 @@ export function parseCodexSession(id: string, text: string): HistoryInfo | undef
     lastActiveAt: new Date(timestamps.reduce((a, b) => Math.max(a, b))).toISOString(),
     messageCount: entries.length,
     ...(startedAs && { startedAs: `codex:${startedAs}` }),
+    ...(fork && { forkedFrom: `codex:${meta.forked_from_id}` }),
   }
 }
 

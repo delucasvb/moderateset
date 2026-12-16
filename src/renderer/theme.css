@@ -327,3 +327,5 @@ button.n:hover { color: var(--status-in-progress); text-decoration: underline; }
 .review-found-title { font-size: 13px; font-weight: 600; }
 .review-found.replaced .review-found-title { color: var(--status-parked); }
 .review-found .desk-link { align-self: flex-start; margin-top: 4px; }
+
+.fork-error { padding: 8px 12px; color: #ffd5c8; background: #702b20; font-size: 13px; }
