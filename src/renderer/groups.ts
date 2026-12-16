@@ -1,3 +1,5 @@
+import type { Space } from './Workspace'
+
 // Tab groups, like VS Code's editor groups: one, or two side by side. Each has its own tabs and active tab.
 // A session is open in at most one group (one Claude Code process per session).
 
@@ -51,3 +53,25 @@ export const withActive = (gs: Group[], id: string) => gs.map((g) => (g.tabs.inc
 /** Rename tabs, e.g. when Claude Code continues a session under a new id. */
 export const renameIn = (gs: Group[], to: (id: string) => string) =>
   gs.map((g) => ({ tabs: [...new Set(g.tabs.map(to))], active: g.active && to(g.active) }))
+
+/** Place a new fork directly after its original, in the same group. */
+export function forkIn(gs: Group[], from: string, to: string): Group[] {
+  if (groupOf(gs, to) >= 0) return gs
+  return gs.map((g) => {
+    const index = g.tabs.indexOf(from)
+    if (index < 0) return g
+    const tabs = [...g.tabs]
+    tabs.splice(index + 1, 0, to)
+    return { tabs, active: g.active === from ? to : g.active }
+  })
+}
+
+/** Keep the running terminal with the fork and reopen the original in its own terminal. */
+export function forkSpaces(spaces: Record<string, Space>, from: string, to: string, originalTerm: string): Record<string, Space> {
+  if (!spaces[from] || spaces[to]) return spaces
+  return {
+    ...spaces,
+    [from]: { term: originalTerm, claude: true, shells: [], panelOpen: true },
+    [to]: spaces[from],
+  }
+}

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { closeIn, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from '../src/renderer/groups'
+import { closeIn, forkIn, forkSpaces, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from '../src/renderer/groups'
 
 const one: Group[] = [{ tabs: ['a', 'b'], active: 'b' }]
 
@@ -31,4 +31,25 @@ test('moveToOther: splits off to the right, moves back, and collapses an emptied
 test('withActive and renameIn', () => {
   expect(withActive(one, 'a')).toEqual([{ tabs: ['a', 'b'], active: 'a' }])
   expect(renameIn(one, (id) => (id === 'b' ? 'B' : id))).toEqual([{ tabs: ['a', 'B'], active: 'B' }])
+})
+
+test('forkIn places the fork after its original, keeping group and focus', () => {
+  const groups = [{ tabs: ['left'], active: 'left' }, { tabs: ['a', 'b', 'c'], active: 'b' }]
+  expect(forkIn(groups, 'b', 'fork')).toEqual([
+    groups[0], { tabs: ['a', 'b', 'fork', 'c'], active: 'fork' },
+  ])
+  expect(forkIn(groups, 'a', 'fork')[1]).toEqual({ tabs: ['a', 'fork', 'b', 'c'], active: 'b' })
+  expect(forkIn(groups, 'a', 'left')).toBe(groups)
+  expect(forkIn(groups, 'missing', 'fork')).toEqual(groups)
+})
+
+test('forkSpaces keeps the running terminal and shells with the fork and starts the original separately', () => {
+  const running = { term: 'a', claude: true, shells: ['a:shell:1'], activeShell: 'a:shell:1', panelOpen: true }
+  const spaces = { a: running }
+  expect(forkSpaces(spaces, 'a', 'fork', 'a:agent:1')).toEqual({
+    a: { term: 'a:agent:1', claude: true, shells: [], panelOpen: true },
+    fork: running,
+  })
+  expect(forkSpaces(spaces, 'missing', 'fork', 'new')).toBe(spaces)
+  expect(forkSpaces({ ...spaces, fork: running }, 'a', 'fork', 'new').fork).toBe(running)
 })

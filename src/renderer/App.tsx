@@ -17,7 +17,7 @@ import { ReviewDesk } from './ReviewDesk'
 import { ReviewDialog } from './ReviewDialog'
 import { reviewCommand } from '../shared/review'
 import { PanelIcon } from './icons'
-import { closeIn, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from './groups'
+import { closeIn, forkIn, forkSpaces, groupOf, moveToOther, openIn, renameIn, withActive, type Group } from './groups'
 import { loadSize, saveSize } from './resize'
 
 const SPLIT_LEFT = 'splitLeft'
@@ -146,13 +146,9 @@ export function App() {
       setSelectedId((id) => id && to(id))
     })
     const stopFork = api.onFork((from, to) => {
-      setGroups((gs) => renameIn(gs, (id) => id === from ? to : id))
-      setSpaces((all) => {
-        if (!all[from] || all[to]) return all
-        const next = { ...all, [to]: all[from] }
-        delete next[from]
-        return next
-      })
+      const originalTerm = `${from}:agent:${++agentCounter.current}`
+      setGroups((gs) => forkIn(gs, from, to))
+      setSpaces((all) => forkSpaces(all, from, to, originalTerm))
       setSelectedId((id) => id === from ? to : id)
     })
     const stopForkError = api.onForkError((id, message) => setForkErrors((all) => ({ ...all, [id]: message })))
